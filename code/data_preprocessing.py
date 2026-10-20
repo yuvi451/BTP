@@ -315,6 +315,31 @@ class Data_Preparation:
                         df_connections.loc[len(df_connections)]=(route[i][0], prev_block, self.valid[route[i][0]][prev_block])
                         
                     prev_block=route[i][1]
+        #Optional correction (BTP_FIX_VALID_LINES=1). The no-overlap rule is built only for the lines in valid_lines[node],
+        #which the code above fills with 1..N (N = MANNUMBLINES for a block, the number of distinct line numbers for a
+        #station). The solver, however, may choose any line that appears in the station-block connection pairs, so a
+        #line above N (a block) or outside 1..count (a station numbered 2,3,4) had no no-overlap rule and trains could
+        #share it. Add every line that appears in a connection pair for the node; the old list is kept, so nodes whose
+        #data is consistent are unchanged.
+        if os.environ.get("BTP_FIX_VALID_LINES") == "1":
+            extra = {}
+            for station, blocks_of in self.valid.items():
+                for block, pairs in blocks_of.items():
+                    for pair in pairs:
+                        try:
+                            station_line, block_line = int(pair[0]), int(pair[1])
+                        except (TypeError, ValueError):
+                            continue
+                        extra.setdefault(station, set()).add(station_line)
+                        extra.setdefault(block, set()).add(block_line)
+            widened = 0
+            for node, lines in extra.items():
+                if node in self.valid_lines:
+                    merged = sorted(set(self.valid_lines[node]) | lines)
+                    if merged != list(self.valid_lines[node]):
+                        widened += 1
+                        self.valid_lines[node] = merged
+            print(f"BTP_FIX_VALID_LINES: no-overlap lines widened at {widened} nodes", flush=True)
         #pd.DataFrame(missing_blocks_length, columns=["Missing Blocks"]).to_csv("Missing_Blocks.csv")
         os.makedirs(TEMP_DIR, exist_ok=True)
         df_connections.to_csv(os.path.join(TEMP_DIR, "Connections.csv"))

@@ -59,6 +59,11 @@ from rmcp_decomposition import OUTPUT_DIR as DECOMPOSITION_DIR
 
 EMPTY = {'Entry_Timings': {}, 'Exit_Timings': {}, 'Line_Assigned': {}}
 STATE_DIR = None
+#Trains the block-less rule removed from a segment, per pass: BLOCKLESS["B"][k] = {train numbers}. Filled by build_assignment.
+BLOCKLESS = {"A": {}, "B": {}}
+#BTP_OBSTACLES=1: such a train is not scheduled by the segment, but if its values at the segment's stations were already
+#decided by another segment they are held fixed in the model, so the no-overlap rule sees the train there.
+OBSTACLES = os.environ.get("BTP_OBSTACLES") == "1"
 #How many earlier segments pass A may merge into a segment that is infeasible on its own.
 MAX_MERGE_BACK = 3
 
@@ -183,10 +188,12 @@ def build_assignment(schedule, orig, seg_list, start, end):
         #with another segment -- which is exactly how station BIA (segment 94) and block BIA-HCAB (segment 96)
         #came to disagree, giving 2 continuity breaks and 82 invalid connections. Every block is covered by some
         #segment, so dropping these memberships loses nothing.
+        BLOCKLESS[label] = {}
         for k in list(members):
             keep = {n for n in members[k]
                     if any(s1 in seg_sets[k] and s2 in seg_sets[k] for s1, s2 in blocks_of.get(n, ()))}
             dropped[label] += len(members[k]) - len(keep)
+            BLOCKLESS[label][k] = set(members[k]) - keep
             members[k] = keep
         for number, pairs in blocks_of.items():
             if direction.get(number) != (label == "A"):
@@ -324,6 +331,27 @@ def run(segments_csv, flex_window, start, end, lookahead=True):
         seq.LINE_DOMAIN, la_stats = build_line_domains(schedule, range_stations)
         print(f"Line lookahead on: {la_stats}", flush=True)
 
+    def blockless_obstacles(label, indices, stations, decided, scheduled):
+        """Trains the block-less rule removed from these segments whose values at the window's stations are all
+        already in `decided`. Returns (their values, their numbers); nothing unless BTP_OBSTACLES=1."""
+        if not OBSTACLES or decided is None:
+            return empty(), set()
+        dropped = set()
+        for j in indices:
+            dropped |= BLOCKLESS[label].get(j, set())
+        dropped -= set(scheduled)
+        if not dropped:
+            return empty(), set()
+        rows = schedule[schedule['MAVSTTNCODE'].isin(stations) & schedule['MAVTRAINNUMBER'].isin(dropped)]
+        needs = rows.groupby('MAVTRAINNUMBER')['MAVSTTNCODE'].apply(set)
+        names = {n for n, nodes in decided['Entry_Timings'].items()
+                 if train_num(n) in needs.index and needs[train_num(n)] <= set(nodes)}
+        return ({key: {n: v for n, v in decided[key].items() if n in names} for key in decided},
+                {train_num(n) for n in names})
+
+    def without(decided, obstacles):
+        return {key: {n: v for n, v in decided[key].items() if n not in obstacles[key]} for key in decided}
+
     def solve_a(first, last):
         """Pass A on segments first..last as ONE model (first == last is the normal case). The window's first
         station is pinned from the state of segment first-1; the window's inner handoffs disappear."""
@@ -342,7 +370,13 @@ def run(segments_csv, flex_window, start, end, lookahead=True):
         before = merged_so_far("A", range(start, first))
         if before is None:
             return timetabling(csv_path, "98765", [], flex_window, None, None, segment_offsets(df, counters))
-        return timetabling(csv_path, seg_list[first][0], [], flex_window, before, None, segment_offsets(df, counters))
+        obstacles, obstacle_numbers = blockless_obstacles("A", range(first, last + 1), stations, before, trains)
+        if obstacle_numbers:
+            df, csv_path = write_segment_csv(schedule, stations, trains | obstacle_numbers, f"directional_A_{tag}.csv")
+            before = without(before, obstacles)
+            print(f"block-less trains held as fixed obstacles: {len(obstacle_numbers)}", flush=True)
+        return timetabling(csv_path, seg_list[first][0], [], flex_window, before,
+                           obstacles if obstacle_numbers else None, segment_offsets(df, counters))
 
     for ind in range(start, end + 1):
         path = state_path("A", ind)
@@ -409,8 +443,16 @@ def run(segments_csv, flex_window, start, end, lookahead=True):
               f"{len(fixed['Entry_Timings'])} held fixed ===", flush=True)
         if not to_schedule:
             return empty()
-        fixed_arg = fixed if fixed['Entry_Timings'] else None
         above = merged_so_far("B", range(end, last, -1))
+        obstacles, obstacle_numbers = blockless_obstacles("B", range(first, last + 1), stations, above, to_schedule)
+        if obstacle_numbers:
+            for key in fixed:
+                fixed[key].update(obstacles[key])
+            df, csv_path = write_segment_csv(schedule, stations, to_schedule | fixed_numbers | obstacle_numbers,
+                                             f"directional_B_{tag}.csv")
+            above = without(above, obstacles)
+            print(f"block-less trains held as fixed obstacles: {len(obstacle_numbers)}", flush=True)
+        fixed_arg = fixed if fixed['Entry_Timings'] else None
         if above is None:
             full = timetabling(csv_path, "98765", [], flex_window, None, fixed_arg, segment_offsets(df, counters))
         else:
