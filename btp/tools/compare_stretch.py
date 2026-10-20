@@ -38,8 +38,8 @@ def main(argv=None):
           f"largest improvement: {-min(gap):.0f} s")
     print("\nNote: the monolithic total is a feasible solution, not a proven optimum. Its proven gap is in the solver log "
           "(look for best_bound next to objective); a difference smaller than that gap is noise, a larger one is real. "
-          "A decomposed solution of the same problem can never beat the true optimum, so a decomposed total clearly "
-          "BELOW the monolithic one means the two runs are not solving the same problem.")
+          "A decomposed solution of the same problem can never beat the true optimum, so a decomposed total below the "
+          "monolithic one by MORE than that gap means the two runs are not solving the same problem.")
 
 
 if __name__ == "__main__":

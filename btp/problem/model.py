@@ -3,7 +3,7 @@
 The model is built with exactly the original variables, names, constraints and order (the baseline fixtures check
 the SHA-256 of the model proto), because CP-SAT may return a different optimal timetable for a model that is only
 reordered. This includes three structures that do not change the feasible set (halt indicators, one presence
-literal per running day, the pairwise LineVars block); see docs/CHANGELOG.md, "needs a decision".
+literal per running day, the pairwise LineVars block); see docs/OPEN_ISSUES.md, "Known limits".
 
 Variables per run and node: entry, exit, duration, line; per consecutive node pair a one-hot choice among the
 allowed line pairs; per (node, line, running day) an optional interval and its copy one week later.

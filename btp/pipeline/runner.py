@@ -9,6 +9,7 @@ results/<approach>/<timestamp>/
     <instance>/error.txt        traceback, if the approach failed on this instance
 """
 import copy
+import hashlib
 import json
 import logging
 import os
@@ -94,7 +95,9 @@ def run(approach_names, instance_names, cfg, results_dir=None):
         logging.getLogger().addHandler(handler)
         try:
             _json(os.path.join(run_dir, "config.json"),
-                  {"approach": name, "module": module.__name__, "params": params, "settings": asdict(settings),
+                  {"approach": name, "module": module.__name__,
+                   "module_sha256": hashlib.sha256(open(module.__file__, "rb").read()).hexdigest(),
+                   "params": params, "settings": asdict(settings),
                    "instances": {n: cfg["instances"][n] for n in instance_names}, "git": git_state(),
                    "started": time.strftime("%Y-%m-%d %H:%M:%S")})
             summary = []

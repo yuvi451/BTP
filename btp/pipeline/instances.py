@@ -72,7 +72,7 @@ def build(name, spec, settings, data_cache=None, base_dir=None):
     data = data_cache[folder]
     if "segments" in spec:
         path = spec["segments"] if os.path.isabs(spec["segments"]) else os.path.join(base_dir, spec["segments"])
-        return segment_instance(name, data, settings, path, spec.get("start", 0), spec.get("end"))
+        return segment_instance(name, data, settings, path, int(spec.get("start", 0)), spec.get("end"))
     if "route" in spec:
         return route_instance(name, data, settings, spec["route"])
     raise ValueError(f"instance {name}: give either 'segments' (+ start/end) or 'route'")

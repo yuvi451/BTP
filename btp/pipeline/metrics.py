@@ -7,21 +7,45 @@ only `best_bound` is used, and only to show a gap when the approach says it solv
 from btp.problem.checks import RuleTables, check_rules, check_structure, origins
 from btp.problem.filtering import select_trains
 from btp.problem.rules import running_days, train_number
-from btp.problem.solver import read_back
+from btp.problem.solver import model_runs, read_back
 from btp.problem.timetable import COLUMNS, journeys
 
 #Counts that make a timetable infeasible (each is 0 in a valid timetable).
 VIOLATION_KEYS = ("disagreeing_duplicates", "pattern_breaks", "continuity_breaks", "negative_durations", "overlaps",
-                  "point_conflicts", "window_violations", "dwell", "running", "connection")
+                  "point_conflicts", "window_violations", "dwell", "running", "connection", "missing_nodes",
+                  "extra_nodes")
+
+
+def expected_routes(instance):
+    """train number -> the set of nodes a valid timetable must give it on this instance: the stations of its
+    schedule rows in scope and its blocks (unique, the last one dropped), exactly the nodes a one-model solve of
+    the instance has. Trains the model's filter always drops (numbers starting with 3, ...) are not expected;
+    with settings.train_cap only the runs the cap keeps are."""
+    if getattr(instance, "_expected", None) is None:
+        rows = read_back(instance.schedule_rows())
+        selection = select_trains(rows, instance.data.master)
+        trains = {int(n) for n, _ in model_runs(selection, instance.settings.train_cap)}
+        routes = {}
+        for number, g in rows[rows["MAVTRAINNUMBER"].isin(trains)].groupby("MAVTRAINNUMBER", sort=False):
+            blocks = [b for b in g["MAVBLCKSCTN"].unique()[:-1] if isinstance(b, str)]
+            routes[int(number)] = set(g["MAVSTTNCODE"]) | set(blocks)
+        instance._expected = routes
+    return instance._expected
 
 
 def expected_trains(instance):
-    """Train numbers a valid timetable of this instance must contain: those the model's own filter keeps among the
-    instance's schedule rows (trains it always drops, e.g. numbers starting with 3, are not expected)."""
-    if getattr(instance, "_expected", None) is None:
-        selection = select_trains(read_back(instance.schedule_rows()), instance.data.master)
-        instance._expected = {int(n) for n, _ in selection.runs}
-    return instance._expected
+    """Train numbers a valid timetable of this instance must contain (see expected_routes)."""
+    return set(expected_routes(instance))
+
+
+def node_coverage(table, routes):
+    """(missing, extra) (train, node) pairs of the table against the expected routes of its expected trains."""
+    have = {}
+    for train, node in zip(table["Train"].astype(str), table["Node"].astype(str)):
+        have.setdefault(train_number(train), set()).add(node)
+    missing = sum(len(nodes - have.get(t, set())) for t, nodes in routes.items() if t in have)
+    extra = sum(len(have[t] - nodes) for t, nodes in routes.items() if t in have)
+    return missing, extra
 
 
 def validate_table(table):
@@ -37,7 +61,8 @@ def validate_table(table):
 def evaluate(instance, table, info=None):
     """Metrics dict for one solution of one instance."""
     data = instance.data
-    expected = expected_trains(instance)
+    routes = expected_routes(instance)
+    expected = set(routes)
     scheduled = {train_number(t) for t in table["Train"].astype(str).unique()}
     structure = check_structure(table, running_days(data.master), ("weekly",), origins(data.schedule),
                                 instance.settings.flex_window)
@@ -46,6 +71,7 @@ def evaluate(instance, table, info=None):
                                              "negative_durations", "window_violations")}
     counts.update(overlaps=int(structure["weekly"]["overlaps"]), point_conflicts=int(structure["weekly"]["point_conflicts"]),
                   dwell=int(rules["dwell"]), running=int(rules["running"]), connection=int(rules["connection"]))
+    counts["missing_nodes"], counts["extra_nodes"] = node_coverage(table, routes)
     m = {"objective": float(sum(journeys(table).values())),
          "trains_expected": len(expected), "trains_scheduled": len(scheduled & expected),
          "trains_missing": len(expected - scheduled), "trains_extra": len(scheduled - expected),

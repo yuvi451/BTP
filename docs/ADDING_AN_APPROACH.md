@@ -118,11 +118,15 @@ fix_valid_lines = false
 ```
 and `python -m btp.run --approach time_split_4 --approach time_split_4_nofix --instance tiny`.
 
-What you will see on `tiny`: every group count gives a feasible timetable, within a few per cent of the
-monolithic one. `time_split_4_nofix` is marked **infeasible** (1 overlap): a later group puts a train on block
+What you will see on `tiny`: every group count gives a feasible timetable, within about 1 % of the monolithic
+one — sometimes below it, because the monolithic solve stops within 3 % of its bound (`relative_gap`), so it is
+not a proven optimum; `gap_to_bound_pct` is the reliable yardstick. `time_split_4_nofix` is marked **infeasible** (1 overlap): a later group puts a train on block
 line 3 of E-F, a line numbered above the block's line count that the original model never protects (the
 line-numbering gap, `docs/OPEN_ISSUES.md`). The approach's own solver could not see it; the pipeline's
 independent check did. (`tests/test_docs.py` runs exactly this code, so the guide stays true.)
+
+Add `--results /some/scratch/folder` to both commands while experimenting, so trial runs do not mix into
+`results/` and its leaderboard.
 
 ## Checklist
 

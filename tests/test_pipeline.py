@@ -161,3 +161,48 @@ def test_an_empty_timetable_is_scored_as_infeasible(tiny):
     inst = segment_instance("t", tiny, SolverSettings(), os.path.join(BASELINE, "segments.csv"))
     m = evaluate(inst, pd.DataFrame(columns=["Train", "Node", "Entry_Time", "Exit_Time", "Line_Assigned"]))
     assert m["feasible"] is False and m["trains_missing"] == m["trains_expected"] == 10 and m["objective"] == 0
+
+
+def _tiny_monolithic(tiny, **settings):
+    from btp.approaches import resolve
+    from btp.pipeline.instances import route_instance, segment_instance
+    from btp.problem.solver import SolverSettings
+    s = SolverSettings(**settings)
+    inst = (route_instance("t", tiny, s, "HWH-CSMT") if settings else
+            segment_instance("t", tiny, s, os.path.join(BASELINE, "segments.csv")))
+    module, params = resolve("monolithic")
+    return inst, module.solve(inst, params).timetable
+
+
+def test_incomplete_routes_are_infeasible(tiny):
+    """Found by the review: dropping nodes at the ends of routes must not look feasible (or better)."""
+    from btp.pipeline.metrics import evaluate
+    inst, table = _tiny_monolithic(tiny)
+    assert evaluate(inst, table)["feasible"] is True
+    truncated = table[table.groupby("Train").cumcount(ascending=False) >= 2]     # last block + station gone
+    m = evaluate(inst, truncated)
+    assert m["feasible"] is False and m["missing_nodes"] == 2 * table["Train"].nunique()
+    one_node = table.groupby("Train").head(1)
+    m = evaluate(inst, one_node)
+    assert m["feasible"] is False and m["objective"] == 0 and m["missing_nodes"] > 0
+
+
+def test_train_cap_sets_the_expected_trains(tiny):
+    from btp.pipeline.metrics import evaluate
+    inst, table = _tiny_monolithic(tiny, train_cap=5)
+    m = evaluate(inst, table)
+    assert m["trains_expected"] == 5 and m["feasible"] is True
+
+
+def test_tools_find_the_latest_run(tmp_path, monkeypatch):
+    from btp import config
+    from btp.tools import common
+    monkeypatch.setattr(config, "RESULTS_DIR", str(tmp_path))
+    for run_name in ("20260101_000000", "20260102_000000"):
+        d = tmp_path / "directional_v2" / run_name / "tiny"
+        d.mkdir(parents=True)
+        (d / "solution.csv").write_text("x")
+        os.utime(d / "solution.csv", (1, 1 if run_name.startswith("20260101") else 2))
+    assert common.latest_solution().endswith(os.path.join("20260102_000000", "tiny", "solution.csv"))
+    with pytest.raises(SystemExit):
+        common.latest_solution(instance="nope")

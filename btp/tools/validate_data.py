@@ -820,6 +820,9 @@ def main(argv=None):
                           kind="stable")
     for col in ("value", "expected", "line", "station", "block"):
         out[col] = out[col].map(lambda x: ", ".join(map(str, x)) if isinstance(x, (list, set, tuple)) else x)
+    base, n = stamp, 1
+    while os.path.exists(os.path.join(reports, f"data_validation_{stamp}_issues.csv")):    # never overwrite
+        stamp, n = f"{base}_{n}", n + 1
     issues_path = os.path.join(reports, f"data_validation_{stamp}_issues.csv")
     summary_path = os.path.join(reports, f"data_validation_{stamp}_summary.csv")
     out.to_csv(issues_path, index=False)

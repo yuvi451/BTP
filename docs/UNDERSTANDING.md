@@ -8,7 +8,7 @@
 > `experiments/config.toml`, not environment variables. Status of the suspected bugs of §7: B1, B2, B3, B4, B5,
 > B6, B7, B8, B11, B12 fixed, plus the revisit filter, float times, rmcp determinism, the direction rule (B9) and
 > the leaderboard / checker issues found later — all in `docs/CHANGELOG.md`; B10 (formulation limits) is listed
-> under "Needs your decision".
+> in `docs/OPEN_ISSUES.md` under "Known limits".
 
 ## Phase 1 record (before any change)
 

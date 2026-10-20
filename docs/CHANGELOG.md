@@ -29,6 +29,20 @@ where the old code crashed, silently dropped data, or produced misleading output
 | 14 | `diagnose_seam_pairs.py:20` | `--tag` accepted and ignored | removed | – |
 | 15 | `run_directional_pipeline.build_assignment:141-156` | a train's direction came from its first / last station in the **whole file**; stations outside the corridor defaulted to position 0, so on a file with full routes (the current all-India `data/`) a train entering and leaving outside the corridor was always "with the chain" (pass A) and pinned at the wrong end | direction from the train's first / last **corridor** station | identical on a corridor-only extract and on the test data; on the current `data/`, segments 0-2: pass A/B 724/78 → 629/173, whole corridor 2,017/571 → 1,778/810 |
 
+## Found by the independent review (in code added by the refactor), fixed
+
+- `btp/pipeline/metrics.py`: the score did not check that each train's route is complete, so a table missing
+  the last nodes of every train (or keeping one node per train, objective 0) scored as feasible and best. Now
+  every (train, node) a one-model solve of the instance has must be present (`missing_nodes`, `extra_nodes`
+  count as violations); `tests/test_pipeline.py::test_incomplete_routes_are_infeasible`.
+- `btp/tools/common.latest_solution` looked one folder level too high and never found a run, so the tools'
+  default `--input` always failed; fixed and tested.
+- With `train_cap` set, the expected trains are the runs the cap keeps (they were all trains, so a capped
+  one-model run was reported as missing trains).
+- `config.json` records the SHA-256 of the approach file (a new approach is usually not committed yet, so the
+  git commit alone does not identify its code); `validate_data` report names never overwrite; an unknown
+  parameter of an approach without `DEFAULTS` is an error; `start` of an instance is cast to int.
+
 ## Behaviour changes that are not bug fixes
 
 - **Speed (same models).** The per-train and per-pair DataFrame scans in `Data_Preparation`, `Filtering` and the
@@ -52,5 +66,13 @@ where the old code crashed, silently dropped data, or produced misleading output
   resume-from-Excel.
 - `check_both_timetables` computes the required halt with the model's rule; the old script floored a negative
   booked stop time at 0 (only differs for invalid data).
+- `one_way_chain` uses the shared `train_cap` setting (default: no cap); the old `run_rmcp_pipeline.py`
+  applied the original 700-run cap to every segment solve. No difference on real segments (about 100-150 trains
+  each); set `train_cap = 700` to reproduce it exactly. CHANGELOG #12's "same values" refers to the directional
+  pipeline and the one-model stretch.
+- `compare_stretch`: its closing note now says a decomposed total *more than the solver's gap* below the
+  monolithic one signals a different problem (the old text said any total below).
+- `check_both_timetables` sections 4-6 have no reference output (the original crashed in section 3 on the test
+  data); they are the same code as before, only section 3 was guarded.
 - `compare_anomalies`: the 12 hard segments, the 502 solves and the ±600 s edge are options (`--hard`,
   `--solves`, `--flex`) with the old values as defaults.

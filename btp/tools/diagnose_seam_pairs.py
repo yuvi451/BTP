@@ -7,8 +7,6 @@ Usage: python -m btp.tools.diagnose_seam_pairs --segments SEGMENTS.csv --pair 11
 import argparse
 import os
 
-import pandas as pd
-
 from btp import config
 from btp.decomposition.assignment import build_assignment, extend_segments
 from btp.decomposition.segments import read_segments

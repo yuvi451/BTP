@@ -30,11 +30,11 @@ def table(name, data_dir=None):
     return pd.read_csv(data_path(name, data_dir), low_memory=False)
 
 
-def latest_solution(approach="directional"):
-    """The newest results/<approach…>/<run>/solution.csv (any approach whose name starts with `approach`)."""
-    files = glob.glob(os.path.join(config.RESULTS_DIR, f"{approach}*", "*", "solution.csv"))
+def latest_solution(approach="directional", instance="*"):
+    """The newest results/<approach…>/<run>/<instance>/solution.csv (approach names starting with `approach`)."""
+    files = glob.glob(os.path.join(config.RESULTS_DIR, f"{approach}*", "*", instance, "solution.csv"))
     if not files:
-        raise SystemExit(f"no results/{approach}*/<run>/solution.csv found; pass --input")
+        raise SystemExit(f"no results/{approach}*/<run>/{instance}/solution.csv found; pass --input")
     return max(files, key=os.path.getmtime)
 
 

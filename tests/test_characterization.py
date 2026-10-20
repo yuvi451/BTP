@@ -7,7 +7,7 @@ from btp.decomposition.analysis import stations_for_route
 from btp.problem.filtering import select_trains
 from btp.problem.model import connection_rules
 from btp.problem.preprocessing import prepare
-from btp.problem.solver import SolverSettings, model_runs, read_back, solve_slice
+from btp.problem.solver import SolverSettings, read_back, solve_slice
 from btp.problem.timetable import result_to_frame
 from conftest import baseline_csv, baseline_json, same_solves
 

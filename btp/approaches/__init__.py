@@ -56,7 +56,7 @@ def resolve(name, variants=None):
     module = load(spec.pop("module", name))
     params = dict(getattr(module, "DEFAULTS", {}))
     unknown = set(spec) - set(params)
-    if unknown and params:
+    if unknown:
         raise KeyError(f"approach '{name}': unknown parameter(s) {sorted(unknown)}; {module.__name__} takes {sorted(params)}")
     params.update(spec)
     return module, params
