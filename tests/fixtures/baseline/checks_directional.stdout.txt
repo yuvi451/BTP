@@ -1,0 +1,16 @@
+Rows read: 98   runs (train-days): 10   distinct trains: 10   nodes: 22
+[1] duplicate (train,node) rows from overlapping segments: 0; disagreeing duplicates: 0
+[2] trains whose nodes do not alternate station/block (missing or extra nodes): 0
+[3] continuity breaks (exit != next entry): 0; negative durations: 0
+[4:single] line groups checked: 26; OVERLAPS: 1; zero-length stops inside another run: 0; overlaps between two days of the same train: 0
+[4:weekly] line groups checked: 26; OVERLAPS: 0; zero-length stops inside another run: 0; overlaps between two days of the same train: 0
+    violation rows written beside the input (check_directional_combined_0_4_<ts>_violations.csv)
+[5] start window +/-600s: applies to 10 runs whose first row is the true origin; outside the window: 0; largest deviation: 600s
+VERDICT: structure OK; single-calendar overlaps 1; weekly-calendar overlaps 0
+Rows: 98   runs: 10   distinct trains: 10
+[A] dwell:       54 station visits tested, 0 without a schedule entry; VIOLATIONS: 0
+[B] running:     44 blocks tested, 0 without a run time; VIOLATIONS: 0
+[C] connections: 88 node pairs tested, 0 with no rule found; VIOLATIONS: 0
+    of the pairs that fail the physical reading, 2 are accepted by the original model's convention (no direct Line_Connections rule: it keeps the first station's pairs unflipped) and are NOT counted as violations above; 0 fail both readings
+    violation rows written beside the input (rules_directional_combined_0_4_<ts>_violations.csv)
+VERDICT: rules OK

@@ -1,0 +1,14 @@
+[
+ {
+  "model_sha256": "fc81891fe136badf4676b5195ea1455865d5047ed3e9fda6daa8ccd025690df4",
+  "status": "OPTIMAL",
+  "objective": 6190.0,
+  "bound": 6190.0
+ },
+ {
+  "model_sha256": "4708dfd0bb5fc640ea1dbec09de1436178e2ea8534ec9a6b348a90b66319c627",
+  "status": "INFEASIBLE",
+  "objective": null,
+  "bound": null
+ }
+]

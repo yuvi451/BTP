@@ -1,0 +1,8 @@
+canonical_block,visit_count,train_count,MANNUMBLINES,directions,single_track
+B-C,11,11,0,2,False
+C-D,11,11,0,2,False
+B-HWH,8,8,2,2,False
+D-E,7,7,2,2,False
+CSMT-F,5,5,2,2,False
+E-F,5,5,2,2,False
+D-X,2,2,2,2,False

@@ -1,0 +1,43 @@
+OUR TIMETABLE: directional_combined_0_4_<ts>.xlsx
+=== A. Coverage
+  trains in ours: 10 | trains found in the railway schedule: 10
+  (train, station) pairs in both: 54 | only in ours: 0 | only in the railway schedule (for these trains): 0
+  repeated (train, station) pairs in the railway schedule (reversals), dropped: 0
+=== B. Arrival time: ours minus railway's (seconds; positive = later)
+  all stations: n=54  mean=-260s  median=-600s
+      p1=-734  p5=-734  p25=-688  p50=-600  p75=-586  p95=1,698  p99=2,537
+      within +-60s   1.9% | +-300s   9.3% | +-600s  53.7% | +-1800s  94.4% | +-3600s 100.0%
+      later than +1h: 0   earlier than -1h: 0
+=== C. Departure time: ours minus railway's
+  all stations: n=54  mean=-181s  median=-600s
+      p1=-734  p5=-734  p25=-652  p50=-600  p75=-362  p95=2,520  p99=2,586
+      within +-60s   1.9% | +-300s  11.1% | +-600s  53.7% | +-1800s  92.6% | +-3600s 100.0%
+      later than +1h: 0   earlier than -1h: 0
+=== D. Time spent standing at a station: ours minus railway's
+  n=54  equal to the railway's: 88.9%  shorter: 0.0%  longer: 11.1%
+  longer by more than 10 min: 3   by more than 1 h: 0   shorter by more than 10 min: 0
+      p1=0  p5=0  p25=0  p50=0  p75=0  p95=466  p99=1,512
+=== E. Where the trains start: first common station, ours minus railway's
+  per train: n=10  mean=-394s  median=-600s
+      p1=-600  p5=-600  p25=-600  p50=-600  p75=-600  p95=449  p99=570
+      within +-60s   0.0% | +-300s  10.0% | +-600s 100.0% | +-1800s 100.0% | +-3600s 100.0%
+      later than +1h: 0   earlier than -1h: 0
+=== F. Journey time (first to last station, arrival to arrival)
+  total: railway 27,466 s | ours 30,606 s | difference +3,140 s (+11.43%)
+  per train, ours minus railway's: mean +314s  median +0s
+      p1=-134  p5=-134  p25=-104  p50=0  p75=448  p95=1,508  p99=1,846
+  trains with a shorter journey: 40.0% | equal: 10.0% | longer: 50.0%
+  trains whose journey is longer than the railway's by more than 10 min: 2, by more than 1 h: 0
+=== G. Pass A trains against pass B trains
+  pass A: trains 4 | journey difference median -67s mean -67s | longer than the railway's by >10 min: 0.0% | arrival deviation at the last station: median -667s, p95 -599s
+  pass B: trains 6 | journey difference median +315s mean +568s | longer than the railway's by >10 min: 33.3% | arrival deviation at the last station: median -285s, p95 +2,212s
+=== H. Anomalies (counts only)
+  arrival deviations of one day or more in size (possible time-encoding mismatch): 0
+  arrival deviations of 6 hours or more: 0
+  trains whose largest arrival deviation is over 1 h: 0, over 3 h: 0
+  trains that arrive more than 10 min EARLIER than the railway's at some station: 6
+  trains that arrive more than 10 min LATER than the railway's at some station: 2
+  trains whose lateness at the end differs from their start offset by more than 30 min (drift): 1
+  our stays shorter than 0 s: 0 | stays in the railway schedule shorter than 0 s: 0
+  stations (of 8) whose median arrival deviation is beyond +-10 min: 1, beyond +-1 h: 0
+per-train table saved for you to open (not printed): comparison_vs_railway_per_train_<ts>.csv

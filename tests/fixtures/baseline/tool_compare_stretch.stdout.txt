@@ -1,0 +1,7 @@
+trains: decomposed 10, monolithic 10, in both 10
+trains whose node sets differ between the two tables: 0 (comparison is like for like)
+sum of journey times (seconds): decomposed 30,606   monolithic 28,896
+decomposed minus monolithic: 1,710 s  (+5.92% of the monolithic total)
+mean journey per train: decomposed 3061 s, monolithic 2890 s
+trains better in decomposed: 0, equal: 6, worse: 4; largest single-train worsening: 774 s, largest improvement: -0 s
+Note: the monolithic total is a feasible solution, not a proven optimum. Its proven gap is in the solver log (look for best_bound next to objective); a difference smaller than that gap is noise, a larger one is real. A decomposed solution of the same problem can never beat the true optimum, so a decomposed total clearly BELOW the monolithic one means the two runs are not solving the same problem.

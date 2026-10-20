@@ -1,0 +1,2 @@
+Trunk endpoints: CSMT <-> HWH   Trunk length: 7 stations   Spur stations: 1
+5 segments produced (metric='trains', target~6 per segment):

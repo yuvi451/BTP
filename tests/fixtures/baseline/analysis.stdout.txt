@@ -1,0 +1,8 @@
+Stations: 8   Physical blocks: 7 (directional codes: 14)   Trains: 12
+Single-track physical blocks: 0 / 7
+Likely-junction stations (canonical block_degree > 2): 1 / 8
+Route length (stations per train): min=3, median=5, max=7
+Stations: 7   Physical blocks: 7 (directional codes: 13)   Trains: 12
+Single-track physical blocks: 0 / 7
+Likely-junction stations (canonical block_degree > 2): 0 / 7
+Route length (stations per train): min=3, median=4, max=7

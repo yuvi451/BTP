@@ -1,0 +1,13 @@
+segment_index,segment_name,station
+0,CSMT-E,CSMT
+0,CSMT-E,F
+0,CSMT-E,E
+1,E-D,E
+1,E-D,D
+2,D-X,D
+2,D-X,C
+2,D-X,X
+3,C-B,C
+3,C-B,B
+4,B-HWH,B
+4,B-HWH,HWH

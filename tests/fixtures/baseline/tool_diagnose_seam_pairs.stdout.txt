@@ -1,0 +1,7 @@
+Segment memberships: hole filling added pass A 0, pass B 0; dropped as block-less pass A 1, pass B 4
+pair 12261:0,12262:4
+  train 12261: pass B; member of segments [0, 1, 2, 3, 4]; route touches segments [0, 1, 2]..[2, 3, 4] (5 in all)
+  train 12262: pass A; member of segments [0, 1, 2, 3, 4]; route touches segments [0, 1, 2]..[2, 3, 4] (5 in all)
+  is train 12261 a member of segment 4 (where 12262 is homed)? YES;  does its route touch segment 4's stations? YES
+  is train 12262 a member of segment 0 (where 12261 is homed)? YES;  does its route touch segment 0's stations? YES
+  stations shared by segments 0 and 4: 0

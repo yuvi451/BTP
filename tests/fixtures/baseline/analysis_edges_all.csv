@@ -1,0 +1,8 @@
+canonical_block,endpoints
+B-HWH,"['B', 'HWH']"
+B-C,"['B', 'C']"
+C-D,"['C', 'D']"
+D-E,"['D', 'E']"
+E-F,"['E', 'F']"
+CSMT-F,"['CSMT', 'F']"
+D-X,"['D', 'X']"

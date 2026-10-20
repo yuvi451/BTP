@@ -1,0 +1,15 @@
+MAVBLCKSCTN,visit_count,train_count,MANNUMBLINES,single_track,canonical_block
+B-C,7,7,0,False,B-C
+C-D,7,7,0,False,C-D
+HWH-B,5,5,2,False,B-HWH
+C-B,4,4,0,False,B-C
+D-C,4,4,0,False,C-D
+D-E,4,4,2,False,D-E
+B-HWH,3,3,2,False,B-HWH
+E-D,3,3,2,False,D-E
+E-F,3,3,2,False,E-F
+F-CSMT,3,3,2,False,CSMT-F
+CSMT-F,2,2,2,False,CSMT-F
+F-E,2,2,2,False,E-F
+D-X,1,1,2,False,D-X
+X-D,1,1,2,False,D-X
