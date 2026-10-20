@@ -51,22 +51,23 @@ class NoSolution(RuntimeError):
                                     "time limit, which is not a proof of infeasibility)")
 
 
-def read_back(slice_df):
+def read_back(slice_df: pd.DataFrame) -> pd.DataFrame:
     """The slice exactly as the original code saw it: written to CSV (with index) and read back, which re-infers
     every column's type from the slice alone."""
     return pd.read_csv(io.StringIO(slice_df.to_csv()), low_memory=False)
 
 
-def model_runs(selection, train_cap=None):
+def model_runs(selection, train_cap: int | None = None) -> list:
     """Runs (number, 0) of a selection, in the original model order, capped."""
     day_zero = [(run[0], 0) for d in range(7) for run in selection.runs_by_entry_day[d]]
     runs = list(set(day_zero))
     return runs if train_cap is None else runs[:train_cap]
 
 
-def solve_slice(slice_df, data, settings, *, pin_station=NO_PIN_STATION, flex_window=None, pinned=None, fixed=None,
-                distance_offset=None, line_domain=None, pin_mode="entry_exit_line", pin_filter="all",
-                fix_valid_lines=False):
+def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pin_station: str = NO_PIN_STATION,
+                flex_window: int | None = None, pinned: dict | None = None, fixed: dict | None = None,
+                distance_offset: dict | None = None, line_domain: dict | None = None, pin_mode: str = "entry_exit_line",
+                pin_filter: str = "all", fix_valid_lines: bool = False) -> tuple[dict, dict]:
     """Schedule every train of `slice_df` (rows of the schedule at the stations to solve).
 
     pin_station     the boundary station whose entry (and line / exit, per pin_mode) is pinned to `pinned`
@@ -97,8 +98,7 @@ def solve_slice(slice_df, data, settings, *, pin_station=NO_PIN_STATION, flex_wi
         pin_boundary(tm, pinned, pin_station, pin_mode, pin_filter)
     if fixed is not None:
         hold_fixed(tm, fixed)
-    tm.model.Minimize(sum(tm.Entry_Timings[f"{t}_{d}"][list(tm.Entry_Timings[f"{t}_{d}"])[-1]]
-                          - tm.Entry_Timings[f"{t}_{d}"][list(tm.Entry_Timings[f"{t}_{d}"])[0]] for t, d in tm.trains))
+    tm.model.Minimize(total_journey_time(tm))
     t_build = time.time() - t0
 
     solver = cp_model.CpSolver()
@@ -117,7 +117,13 @@ def solve_slice(slice_df, data, settings, *, pin_station=NO_PIN_STATION, flex_wi
     return extract(tm, solver), stats
 
 
-def extract(tm, solver):
+def total_journey_time(tm):
+    """The objective: sum over runs of (entry at the last node - entry at the first node)."""
+    return sum(entries[list(entries)[-1]] - entries[list(entries)[0]]
+               for entries in (tm.Entry_Timings[f"{t}_{d}"] for t, d in tm.trains))
+
+
+def extract(tm, solver) -> dict:
     """Solved values of every run as a result dict."""
     result = empty_result()
     for name in tm.Entry_Timings:
@@ -127,7 +133,7 @@ def extract(tm, solver):
     return result
 
 
-def restrict_lines(tm, line_domain):
+def restrict_lines(tm, line_domain: dict) -> None:
     """Lookahead: keep a run's line at a node within the lines that can still complete its route, wherever the
     node has the same neighbours here as on the route the sets were computed on."""
     restricted = 0
@@ -149,7 +155,7 @@ def restrict_lines(tm, line_domain):
     log.info("lookahead line restrictions: %d", restricted)
 
 
-def pin_boundary(tm, pinned, pin_station, pin_mode, pin_filter):
+def pin_boundary(tm, pinned: dict, pin_station: str, pin_mode: str, pin_filter: str) -> None:
     """Hand-over from earlier segments of the same pass.
 
     For each run also in `pinned`: pin the entry (+ line / exit per pin_mode) at the pin station (or, for a run that
@@ -192,7 +198,7 @@ def pin_boundary(tm, pinned, pin_station, pin_mode, pin_filter):
              roles, n_fallback, n_before, n_full)
 
 
-def hold_fixed(tm, fixed):
+def hold_fixed(tm, fixed: dict) -> None:
     """Hold every node of the runs in `fixed` at its values (obstacles from an earlier pass)."""
     n = 0
     for name, values in fixed["Entry_Timings"].items():

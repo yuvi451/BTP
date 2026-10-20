@@ -42,7 +42,7 @@ class _Rows:
         return self.groups.get(key, self.empty)
 
 
-def prepare(runs, schedule, selection, data, fix_valid_lines=False):
+def prepare(runs: list, schedule: pd.DataFrame, selection, data, fix_valid_lines: bool = False) -> Prepared:
     """Build the model's dictionaries for `runs` [(number, day)] from a schedule slice.
 
     runs        the model's runs, in model order; trains the filter did not keep are left out
@@ -73,7 +73,7 @@ def prepare(runs, schedule, selection, data, fix_valid_lines=False):
     return p
 
 
-def whole_seconds(value, what, train):
+def whole_seconds(value, what: str, train) -> int:
     """A time as an int (CP-SAT takes integers only): integral floats are converted, anything else is an error."""
     if pd.isna(value) or float(value) != int(float(value)):
         raise ValueError(f"{what} of train {train} is blank or not a whole number of seconds")
@@ -129,7 +129,7 @@ def _lines_and_connections(p, train, line_count, station_line_count, lines_at):
     for station, block in route:
         valid.setdefault(station, {})
         sup = p.super_block_section[block]
-        first, second = sup.split("-")[0], sup.split("-")[-1]
+        first = sup.split("-")[0]
         if block not in valid[station]:
             if sup == block or station == first:
                 valid[station][block] = _pairs(lines_at((first, sup)))
@@ -161,7 +161,7 @@ def _same_line(rows):
     return [(int(x), int(x)) for x in rows["MANBSLINENUMB"].unique()]
 
 
-def widen_valid_lines(p):
+def widen_valid_lines(p: Prepared) -> None:
     """BTP_FIX_VALID_LINES: the no-overlap rule is built only for valid_lines[node] (1..N), but the solver may
     choose any line named in a connection pair; add those lines (the old list is kept)."""
     extra = {}

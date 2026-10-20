@@ -137,3 +137,27 @@ def test_unknown_names_fail_early(cfg, tmp_path):
     with pytest.raises(KeyError):
         run.main(["--approach", "monolithic", "--instance", "no_such_instance", "--config", cfg, "--results", str(tmp_path)])
     assert not os.path.exists(tmp_path / "monolithic")
+
+
+def test_leaderboard_takes_the_newest_run_whole(tmp_path):
+    from btp.pipeline.leaderboard import collect
+    for run_name, status, err, obj in (("20260101_000000", "failed", "old crash", None), ("20260102_000000", "ok", None, 5.0)):
+        d = tmp_path / "a" / run_name / "inst"
+        d.mkdir(parents=True)
+        rec = {"instance": "inst", "approach": "a", "run": run_name, "status": status, "error": err, "runtime_s": 1.0}
+        if obj is not None:
+            rec["metrics"] = {"objective": obj, "feasible": True}
+        (d / "metrics.json").write_text(json.dumps(rec))
+    row = collect(str(tmp_path)).iloc[0]
+    assert (row["run"], row["status"], row["objective"]) == ("20260102_000000", "ok", 5.0)
+    assert row["error"] is None or row["error"] != row["error"]          # empty, not the old run's error
+
+
+def test_an_empty_timetable_is_scored_as_infeasible(tiny):
+    import pandas as pd
+    from btp.pipeline.instances import segment_instance
+    from btp.pipeline.metrics import evaluate
+    from btp.problem.solver import SolverSettings
+    inst = segment_instance("t", tiny, SolverSettings(), os.path.join(BASELINE, "segments.csv"))
+    m = evaluate(inst, pd.DataFrame(columns=["Train", "Node", "Entry_Time", "Exit_Time", "Line_Assigned"]))
+    assert m["feasible"] is False and m["trains_missing"] == m["trains_expected"] == 10 and m["objective"] == 0

@@ -29,7 +29,7 @@ def collect(results_dir, latest_only=True):
     if df.empty:
         return df.reindex(columns=COLUMNS)
     if latest_only:
-        df = df.sort_values("run").groupby(["instance", "approach"], as_index=False).last()
+        df = df.sort_values("run").groupby(["instance", "approach"]).tail(1)     # the newest run's whole row
     feasible = df[df["feasible"] == True]          # noqa: E712 (column holds None for failed runs)
     best = feasible.groupby("instance")["objective"].min()
     df["gap_to_best_pct"] = [round(100 * (o - best[i]) / best[i], 4) if f is True and i in best and best[i] else None

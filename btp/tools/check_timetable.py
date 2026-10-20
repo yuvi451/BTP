@@ -18,7 +18,7 @@ from btp.problem.timetable import read_table
 from btp.tools import common
 
 
-def report(r, calendars, flex=None):
+def report(r, calendars):
     """The original check_timetable.py printout of a check_structure() result."""
     lines = [f"Rows read: {r['rows']}   runs (train-days): {r['runs']}   distinct trains: {r['trains']}   nodes: {r['nodes']}",
              f"[1] duplicate (train,node) rows from overlapping segments: {r['duplicate_groups']}; "
@@ -46,7 +46,7 @@ def main(argv=None):
     days = running_days(common.master(args.data)) if "weekly" in calendars else {}
     origin = origins(common.schedule_columns(["MAVSTTNCODE", "MANWTTARVL"], args.data)) if args.window else None
     r = check_structure(read_table(args.input), days, calendars, origin, args.flex)
-    print("\n".join(report(r, calendars, args.flex)))
+    print("\n".join(report(r, calendars)))
     if r["violation_rows"]:
         stem = os.path.splitext(os.path.basename(args.input))[0]
         out = os.path.join(os.path.dirname(os.path.abspath(args.input)), f"check_{stem}_violations.csv")

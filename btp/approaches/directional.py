@@ -22,6 +22,7 @@ import logging
 import os
 import pickle
 import time
+from collections import Counter
 
 import pandas as pd
 
@@ -235,7 +236,7 @@ class Directional:
         table = _combined_table([("A", a_final, a_owner), ("B", b_final, b_owner)])
         handoffs = self.handoff_consistency()
         log.info("handoffs: %s; combined table %d rows", handoffs, len(table))
-        return Solution(table, info={"solves": len(self.statuses), "statuses": _count(self.statuses),
+        return Solution(table, info={"solves": len(self.statuses), "statuses": dict(Counter(self.statuses)),
                                      "merges": self.merges, "handoffs": handoffs,
                                      "pass_a_runs": len(a_final["Entry_Timings"]),
                                      "pass_b_runs": len(b_final["Entry_Timings"])})
@@ -271,10 +272,4 @@ def _combined_table(passes):
 def _window(first, last):
     return f"segment {first}" if first == last else f"MERGED segments {first}..{last}"
 
-
-def _count(values):
-    out = {}
-    for v in values:
-        out[v] = out.get(v, 0) + 1
-    return out
 
