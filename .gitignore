@@ -1,0 +1,7 @@
+# Confidential input data and generated outputs: never committed, never deleted.
+data/
+output/
+results/
+__pycache__/
+.pytest_cache/
+.DS_Store

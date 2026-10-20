@@ -1,0 +1,40 @@
+whichlway Timetabling – Code Instructions
+
+## Key Code Files ( Path for folder containing the files: "Server_Outputs\timetabling\Time_Tabling\CP_model")
+
+1. data_preprocessing.py
+   Prepares and cleans the raw railway data for further processing.
+
+2. filtering_trains.py
+   Filters the train data based on the requirements of the timetabling model.
+
+3. incremental_heuristic_decomposition_CP_SAT_latest.py
+   Implements the incremental heuristic decomposition approach using CP-SAT.
+
+4. sequential_timetab_temporal_CP_SAT_latest.py
+   Main file.** Implements the sequential geographical decomposition and solves the timetabling problem using CP-SAT.
+
+5. All the data files are present in the following location: "Server_Outputs\timetabling\Time_Tabling\precisionTimetabling\Data\Time Tabling CRIS\01_May_2025"
+
+Please change the path of files according to your local system inside the code
+
+## Important Points in the Main File
+
+The main file is:
+
+sequential_timetab_temporal_CP_SAT_latest.py
+
+Two lines are particularly important when changing the geographical decomposition:
+
+* **Line 36:** Used to define/change the geographical decomposition of the route.
+* **Line 105:** Handles the geographical splitting of the data based on the decomposition defined in Line 36.
+* **Line 189:** Slice the no. of train for which need to be scheduled according to the start and end index.
+
+When running the model for a different geographical decomposition, **Line 36 should be updated accordingly**, and the corresponding split logic at **Line 105** should be checked.
+
+## Running the Code
+
+Run the main file:
+
+python  sequential_timetab_temporal_CP_SAT_latest.py
+
