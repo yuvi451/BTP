@@ -26,7 +26,7 @@ import time
 import pandas as pd
 
 from btp import config
-from btp.approaches import Solution
+from btp.approaches import NotApplicable, Solution
 from btp.decomposition.assignment import chunk_counters, merge_last_wins, segment_offsets
 from btp.decomposition.lookahead import build_line_domains
 from btp.problem.rules import block_length_lookup, train_number
@@ -41,7 +41,7 @@ DEFAULTS = {"lookahead": True, "obstacles": False, "fix_valid_lines": False, "pi
 
 def solve(instance, params):
     if instance.segments is None:
-        raise ValueError("directional needs a segments instance")
+        raise NotApplicable("directional needs a segments instance")
     return Directional(instance, params).run()
 
 

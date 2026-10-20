@@ -1,0 +1,139 @@
+"""End to end: a new approach file is discovered, run with the shared settings, scored, stored and compared."""
+import importlib
+import json
+import os
+import shutil
+import sys
+
+import pytest
+
+import btp.approaches
+from btp import compare, run
+from conftest import BASELINE, TINY_DATA
+
+APPROACHES = os.path.dirname(btp.approaches.__file__)
+
+CRASH = '''
+from btp.approaches import Solution
+def solve(instance, params):
+    if instance.name == "tiny_corridor":
+        raise RuntimeError("deliberate crash")
+    from btp.approaches.monolithic import solve as mono
+    return mono(instance, {"fix_valid_lines": False})
+'''
+NOT_A_TABLE = '''
+import pandas as pd
+from btp.approaches import Solution
+def solve(instance, params):
+    return Solution(pd.DataFrame({"Train": ["1_0"]}))
+'''
+ONE_LINE = '''
+from btp.approaches import Solution
+from btp.approaches.monolithic import solve as mono
+def solve(instance, params):
+    sol = mono(instance, {"fix_valid_lines": False})
+    sol.timetable["Line_Assigned"] = 1          # every train on line 1: conflicts and invalid connections
+    return sol
+'''
+
+
+@pytest.fixture
+def new_approach():
+    """Write btp/approaches/<name>.py for the test and remove it afterwards."""
+    written = []
+
+    def write(name, source=None):
+        path = os.path.join(APPROACHES, f"{name}.py")
+        if source is None:
+            shutil.copy(os.path.join(APPROACHES, "_template.py"), path)
+        else:
+            with open(path, "w") as fh:
+                fh.write(source)
+        written.append(name)
+        importlib.invalidate_caches()
+        return name
+    yield write
+    for name in written:
+        os.remove(os.path.join(APPROACHES, f"{name}.py"))
+        sys.modules.pop(f"btp.approaches.{name}", None)
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text(f'''
+[settings]
+time_limit = 60
+[instances.tiny]
+data = "{TINY_DATA}"
+segments = "{os.path.join(BASELINE, 'segments.csv')}"
+[instances.tiny_corridor]
+data = "{TINY_DATA}"
+route = "HWH-CSMT"
+[approaches.directional_v2]
+module = "directional"
+obstacles = true
+fix_valid_lines = true
+''')
+    return str(path)
+
+
+def records(run_dir):
+    with open(os.path.join(run_dir, "summary.json")) as fh:
+        return {r["instance"]: r for r in json.load(fh)}
+
+
+def test_template_copy_runs_end_to_end(new_approach, cfg, tmp_path):
+    name = new_approach("zz_e2e_template")
+    [run_dir] = run.main(["--approach", name, "--instance", "tiny", "--instance", "tiny_corridor",
+                          "--config", cfg, "--results", str(tmp_path / "res")])
+    recs = records(run_dir)
+    for inst in ("tiny", "tiny_corridor"):
+        assert recs[inst]["status"] == "ok"
+        assert recs[inst]["metrics"]["feasible"] is True
+        assert os.path.exists(os.path.join(run_dir, inst, "solution.csv"))
+    conf = json.load(open(os.path.join(run_dir, "config.json")))
+    assert conf["settings"]["time_limit"] == 60 and conf["git"]["commit"]
+    board = compare.main(["--results", str(tmp_path / "res")])
+    assert set(board["approach"]) == {name}
+    assert os.path.exists(tmp_path / "res" / "leaderboard.md")
+
+
+def test_crash_on_one_instance_does_not_stop_the_run(new_approach, cfg, tmp_path):
+    crash = new_approach("zz_e2e_crash", CRASH)
+    dirs = run.main(["--approach", crash, "--approach", "monolithic", "--instance", "tiny", "--instance",
+                     "tiny_corridor", "--config", cfg, "--results", str(tmp_path / "res")])
+    crash_recs, mono_recs = records(dirs[0]), records(dirs[1])
+    assert crash_recs["tiny"]["status"] == "ok"
+    assert crash_recs["tiny_corridor"]["status"] == "failed" and "deliberate crash" in crash_recs["tiny_corridor"]["error"]
+    assert os.path.exists(os.path.join(dirs[0], "tiny_corridor", "error.txt"))
+    assert {r["status"] for r in mono_recs.values()} == {"ok"}
+    board = compare.main(["--results", str(tmp_path / "res")])
+    tiny = board[board["instance"] == "tiny"].set_index("approach")
+    assert tiny.loc[crash, "objective"] == tiny.loc["monolithic", "objective"]
+    assert tiny.loc[crash, "gap_to_best_pct"] == 0
+
+
+def test_feasibility_is_checked_independently(new_approach, cfg, tmp_path):
+    bad = new_approach("zz_e2e_one_line", ONE_LINE)
+    junk = new_approach("zz_e2e_not_a_table", NOT_A_TABLE)
+    dirs = run.main(["--approach", bad, "--approach", junk, "--instance", "tiny", "--config", cfg,
+                     "--results", str(tmp_path / "res")])
+    m = records(dirs[0])["tiny"]["metrics"]
+    assert m["feasible"] is False and m["overlaps"] + m["connection"] > 0
+    assert records(dirs[1])["tiny"]["status"] == "failed"
+    assert "missing columns" in records(dirs[1])["tiny"]["error"]
+
+
+def test_decomposition_on_a_route_instance_is_not_applicable(cfg, tmp_path):
+    [run_dir] = run.main(["--approach", "directional_v2", "--instance", "tiny_corridor", "--config", cfg,
+                          "--results", str(tmp_path / "res")])
+    assert records(run_dir)["tiny_corridor"]["status"] == "n/a"
+
+
+def test_unknown_names_fail_early(cfg, tmp_path):
+    with pytest.raises(KeyError):
+        run.main(["--approach", "no_such_approach", "--instance", "tiny", "--config", cfg, "--results", str(tmp_path)])
+    with pytest.raises(KeyError):
+        run.main(["--approach", "monolithic", "--instance", "no_such_instance", "--config", cfg, "--results", str(tmp_path)])
+    assert not os.path.exists(tmp_path / "monolithic")

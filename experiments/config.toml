@@ -1,0 +1,49 @@
+# Experiment configuration for `python -m btp.run` (see README.md).
+# Paths are relative to the project folder.
+
+[settings]              # shared by every approach, so results are directly comparable
+time_limit = 9000       # s per CP-SAT solve (the original 9000; the 20 Oct full run used 5400)
+seed = 1                # CP-SAT random_seed
+workers = 1             # CP-SAT workers (1 = deterministic, as in the original)
+relative_gap = 0.03     # stop a solve within 3 % of its bound
+flex_window = 600       # +/- s around each train's booked start
+# train_cap = 700       # first N runs only (the original main()'s slice); omit for all trains
+
+[run]                   # what a bare `python -m btp.run` runs
+approaches = ["monolithic", "one_way_chain", "directional", "directional_v2", "directional_no_lookahead"]
+instances = ["tiny", "tiny_corridor"]
+
+# ---------------------------------------------------------------- instances
+# segments: stations of segments start..end (with overlap), the trains the decomposition schedules there
+# route:    the corridor traced from trains 12261/12262, every train at those stations (the original main())
+
+[instances.tiny]                       # synthetic, committed, seconds
+data = "tests/fixtures/tiny_data"
+segments = "tests/fixtures/baseline/segments.csv"
+
+[instances.tiny_corridor]
+data = "tests/fixtures/tiny_data"
+route = "HWH-CSMT"
+
+[instances.hwh_0_2]                    # real data in data/ (confidential): a short stretch, minutes
+segments = "reference/segments_251_current.csv"
+start = 0
+end = 2
+
+[instances.hwh_0_19]                   # the stretch with a known one-model optimum (about 1 h each)
+segments = "reference/segments_251_current.csv"
+start = 0
+end = 19
+
+[instances.hwh_full]                   # the whole corridor (about 18 h for directional; monolithic does not finish)
+segments = "reference/segments_251_current.csv"
+
+# ---------------------------------------------------------------- named variants of approach modules
+[approaches.directional_v2]            # the 20 Oct configuration: both fixes on
+module = "directional"
+obstacles = true
+fix_valid_lines = true
+
+[approaches.directional_no_lookahead]  # the pre-7-Oct behaviour
+module = "directional"
+lookahead = false

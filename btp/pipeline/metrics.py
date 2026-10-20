@@ -1,0 +1,77 @@
+"""Score a solution independently of the approach that produced it.
+
+Everything here is recomputed from the returned table and the raw data: the objective (total journey time), the
+coverage of the instance's trains, and every feasibility rule (btp.problem.checks). From the approach's own report
+only `best_bound` is used, and only to show a gap when the approach says it solved the instance as one model.
+"""
+from btp.problem.checks import RuleTables, check_rules, check_structure, origins
+from btp.problem.filtering import select_trains
+from btp.problem.rules import running_days, train_number
+from btp.problem.solver import read_back
+from btp.problem.timetable import COLUMNS, journeys
+
+#Counts that make a timetable infeasible (each is 0 in a valid timetable).
+VIOLATION_KEYS = ("disagreeing_duplicates", "pattern_breaks", "continuity_breaks", "negative_durations", "overlaps",
+                  "point_conflicts", "window_violations", "dwell", "running", "connection")
+
+
+def expected_trains(instance):
+    """Train numbers a valid timetable of this instance must contain: those the model's own filter keeps among the
+    instance's schedule rows (trains it always drops, e.g. numbers starting with 3, are not expected)."""
+    if getattr(instance, "_expected", None) is None:
+        selection = select_trains(read_back(instance.schedule_rows()), instance.data.master)
+        instance._expected = {int(n) for n, _ in selection.runs}
+    return instance._expected
+
+
+def validate_table(table):
+    """Raise ValueError if an approach returned something that is not a timetable table."""
+    missing = [c for c in COLUMNS if c not in getattr(table, "columns", [])]
+    if missing:
+        raise ValueError(f"the solution table is missing columns {missing}")
+    bad = table[COLUMNS[2:]].isna().any(axis=1).sum()
+    if bad:
+        raise ValueError(f"{bad} solution rows have no entry time, exit time or line")
+
+
+def evaluate(instance, table, info=None):
+    """Metrics dict for one solution of one instance."""
+    data = instance.data
+    expected = expected_trains(instance)
+    scheduled = {train_number(t) for t in table["Train"].astype(str).unique()}
+    structure = check_structure(table, running_days(data.master), ("weekly",), origins(data.schedule),
+                                instance.settings.flex_window)
+    rules = check_rules(table, RuleTables(data.schedule, data.connections, data.blocks, data.block_lines, scheduled))
+    counts = {k: int(structure[k]) for k in ("disagreeing_duplicates", "pattern_breaks", "continuity_breaks",
+                                             "negative_durations", "window_violations")}
+    counts.update(overlaps=int(structure["weekly"]["overlaps"]), point_conflicts=int(structure["weekly"]["point_conflicts"]),
+                  dwell=int(rules["dwell"]), running=int(rules["running"]), connection=int(rules["connection"]))
+    m = {"objective": float(sum(journeys(table).values())),
+         "trains_expected": len(expected), "trains_scheduled": len(scheduled & expected),
+         "trains_missing": len(expected - scheduled), "trains_extra": len(scheduled - expected),
+         "rows": len(table), **counts, "violations": sum(counts[k] for k in VIOLATION_KEYS),
+         "unchecked": {"rows_without_line": int(structure["rows_without_line"]), "no_halt": int(rules["no_halt"]),
+                       "no_runtime": int(rules["no_runtime"]), "no_rule": int(rules["no_rule"])}}
+    m["feasible"] = bool(m["violations"] == 0 and m["trains_missing"] == 0)
+    m.update(against_wtt(table, data.schedule))
+    bound = (info or {}).get("best_bound")
+    if bound and bound > 0 and m["trains_missing"] == 0:
+        m["best_bound"] = float(bound)
+        m["gap_to_bound_pct"] = round(100 * (m["objective"] - bound) / bound, 4)
+    return m
+
+
+def against_wtt(table, schedule):
+    """The railway's own working timetable scored like ours: per train, booked arrival at our last station minus
+    booked arrival at our first station, over the trains where both are found."""
+    ordered = table.drop_duplicates(["Train", "Node"]).sort_values(["Train", "Entry_Time", "Exit_Time"], kind="stable")
+    ends = ordered[~ordered["Node"].astype(str).str.contains("-")].groupby("Train", sort=False)["Node"].agg(["first", "last"])
+    booked = schedule.drop_duplicates(["MAVTRAINNUMBER", "MAVSTTNCODE"]).set_index(["MAVTRAINNUMBER", "MAVSTTNCODE"])["MANWTTARVL"]
+    ours, wtt = 0.0, 0.0
+    jour = journeys(table)
+    for train, (first, last) in ends.iterrows():
+        number = train_number(train)
+        if (number, first) in booked.index and (number, last) in booked.index:
+            wtt += float(booked[(number, last)] - booked[(number, first)])
+            ours += jour[train]
+    return {"wtt_objective": wtt, "objective_vs_wtt_pct": round(100 * (ours - wtt) / wtt, 4) if wtt else None}

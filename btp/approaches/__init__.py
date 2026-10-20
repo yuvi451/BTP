@@ -15,6 +15,11 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 
+class NotApplicable(Exception):
+    """Raise from solve() when the approach does not apply to this kind of instance (e.g. a decomposition on an
+    instance without segments); the run records 'n/a' instead of a failure."""
+
+
 @dataclass
 class Solution:
     """What an approach returns.
