@@ -1,5 +1,11 @@
 # The history of every problem: what we did, and why
 
+File names below are those of the time (before the refactor): `run_directional_pipeline.py` is now
+`btp/approaches/directional.py` + `btp/decomposition/assignment.py`, `rmcp_decomposition.py` is
+`btp/decomposition/segments.py`, `line_lookahead.py` is `btp/decomposition/lookahead.py`, `check_timetable.py`
+and `check_rules.py` are `btp/problem/checks.py` (CLIs `btp.tools.check_timetable` / `check_rules`), the
+original model and solver files are `btp/problem/model.py` / `solver.py` (see `docs/REFACTOR_PLAN.md` §2).
+
 ## 1. The starting point
 
 The two questions we were given were: how do you cut the network, and how do you put the pieces back

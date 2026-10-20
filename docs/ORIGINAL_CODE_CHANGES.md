@@ -1,9 +1,12 @@
-# What changed against the original code
+# What changed against the original code (before the refactor)
 
-Compare `original_code/` with `code/`:
-```
-diff -u --strip-trailing-cr original_code/<file> code/<file>
-```
+This records how `code/` differed from the professor's four files in `original_code/` on 15 Oct (both folders
+are gone; the originals are at git tag `original-code`, the 15 Oct + 20 Oct state at `baseline-captured`). Those
+files now live in `btp/problem/` (filtering, preprocessing, model, solver) with the same behaviour; what the
+refactor changed is in `docs/CHANGELOG.md`. The 20 Oct drop added the switches `BTP_FIX_VALID_LINES` (now the
+`fix_valid_lines` option) and `BTP_OBSTACLES` (`obstacles`) and five analysis scripts (`btp/tools/`).
+
+To see the original files: `git show original-code:original_code/<file>`.
 **The formulation is untouched.** Same variables, same constraints, same objective, same solver settings.
 Re-running the 20-train baseline after all the changes gives the same objective as before them (250,138).
 

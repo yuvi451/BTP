@@ -20,8 +20,8 @@ Everything here matches the code. File names point to where each piece is implem
 
 ## 1. The base model (what one solve does)
 
-Implemented in `incremental_heuristic_decomposition_CP_SAT_latest.py` (unchanged by us except the hooks
-listed in `05_CODE_CHANGES.md`), solved with CP-SAT.
+Implemented in `btp/problem/model.py` (the original model, built identically; the decomposition hooks are
+listed in `docs/ORIGINAL_CODE_CHANGES.md`), solved with CP-SAT by `btp/problem/solver.py`.
 
 ```
 Domains      E, X ∈ [0, 21·86400]    Dur ∈ [0, 14400]    ℓ ∈ [1, 100]
@@ -60,7 +60,7 @@ Solver       CP-SAT, 1 worker, stop at 3% relative gap or at the time limit
    N = 2 but whose lines are numbered 1 and 3 leaves line 3 unprotected. This is the origin of 22 of
    the 24 remaining conflicts.
 
-## 2. Cutting the corridor (`rmcp_decomposition.py`)
+## 2. Cutting the corridor (`btp/decomposition/segments.py`)
 
 ```
 Graph        G = (S, E): stations joined by blocks (A–B and B–A identified)
@@ -80,10 +80,10 @@ Overlap      P'_k = P_k ∪ { second station of P_{k+1} }          (neighbours s
 ```
 With Q = 100 this gives 251 segments, almost all 2 stations wide (3 with the overlap).
 
-## 3. Which trains are decided where (`run_directional_pipeline.build_assignment`)
+## 3. Which trains are decided where (`btp/decomposition/assignment.build_assignment`)
 
 ```
-pos(s) = position of s along the trunk ;    forward(t) ⇔ pos(last station of t) ≥ pos(first station of t)
+pos(s) = position of s along the trunk ;    forward(t) ⇔ pos(last corridor station of t) ≥ pos(first corridor station of t)
 
 Pass A  (k = 0 … 250)
    owner_A(s)  = min{ k : s ∈ P_k }               home_A(t) = min over t's stations of owner_A
@@ -124,7 +124,7 @@ Track domains ℓ_{t,v_i} ∈ D_{t,i} where
                  B_n = last lines of P(v_{n−1},v_n) ,     B_i     = { a : (a,b) ∈ P(v_i,v_{i+1}), b ∈ B_{i+1} }
                  D_i = F_i ∩ B_i
              computed along the train's route over the whole range; applied only where a node's
-             neighbours in M_k are the same as on the full route (`line_lookahead.py`)
+             neighbours in M_k are the same as on the full route (`btp/decomposition/lookahead.py`)
 Objective    minimise Σ_{t ∈ S_k ∪ F_k} ( E_{t,last} − E_{t,first} )
 ```
 
@@ -162,7 +162,7 @@ Reference on a stretch that also has a one-piece solve:     LB ≤ Z* ≤ Z_one 
 ```
 There is no reference for the whole corridor, so no gap can be given there.
 
-## 7. What the checker tests (`check_timetable.py`, `check_rules.py`)
+## 7. What the checker tests (`btp/problem/checks.py`)
 
 ```
 rows written twice agree        route alternates station/block      X_{v_i} = E_{v_{i+1}} , Dur ≥ 0
