@@ -1,4 +1,16 @@
-# Understanding the codebase (phase 1, before any change)
+# Understanding the codebase
+
+> **Final state (after the refactor).** Everything below was written before any change and describes the old
+> `code/` layout; it is kept as the record of what was found. Where each piece lives now: `docs/REFACTOR_PLAN.md`
+> §2. The approaches of §4 are `btp/approaches/monolithic.py` (A1 on a `route` instance, A2 on a `segments`
+> instance), `one_way_chain.py` (A3) and `directional.py` (A4, with `obstacles` / `fix_valid_lines` /
+> `lookahead` as parameters); the incremental batching heuristic was removed (unreachable). Configuration is
+> `experiments/config.toml`, not environment variables. Status of the suspected bugs of §7: B1, B2, B3, B4, B5,
+> B6, B7, B8, B11, B12 fixed, plus the revisit filter, float times, rmcp determinism, the direction rule (B9) and
+> the leaderboard / checker issues found later — all in `docs/CHANGELOG.md`; B10 (formulation limits) is listed
+> under "Needs your decision".
+
+## Phase 1 record (before any change)
 
 Written from a full read of every file at commit `723aa3e` (the 15 Oct repo plus the 20 Oct partner drop):
 the seven top-level docs, `reference/PROGRESS_NOTES.md`, `reference/Code_Instructions.txt`, the 21 files in
