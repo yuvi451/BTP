@@ -3,6 +3,8 @@
 Same rules and the same order as the original:
   * a train is kept if Train_Master has a readable MAVDAYSOFSRVC for str(number), its number does not start with
     3, 4 or 9, and it is at most 99999;
+  * a train that visits a station of the slice twice is left out (the model keys nodes by station name; the
+    original computed this list but then built its runs from the unfiltered one, and the model crashed);
   * kept trains are ordered by travel time and interleaved shortest, longest, 2nd shortest, 2nd longest, ...;
   * one run (number, weekday) per weekday the train runs; runs are also grouped by the weekday they enter.
 The per-train DataFrame scans of the original are replaced by lookups built once.
@@ -57,7 +59,8 @@ def select_trains(schedule, master):
         interleaved.append(by_travel[i])
 
     sel.no_revisit = route_without_revisit(schedule)
-    order = [t for t, _ in interleaved]
+    no_revisit = set(sel.no_revisit)
+    order = [t for t, _ in interleaved if t in no_revisit]
     sel.runs = [(t, day) for day in range(7) for t in order if days[t][day] == 1]
     for run in sel.runs:
         entry = (run[1] * DAY + sel.start_time[run[0]]) % WEEK

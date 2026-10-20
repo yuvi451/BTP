@@ -73,14 +73,22 @@ def prepare(runs, schedule, selection, data, fix_valid_lines=False):
     return p
 
 
+def whole_seconds(value, what, train):
+    """A time as an int (CP-SAT takes integers only): integral floats are converted, anything else is an error."""
+    if pd.isna(value) or float(value) != int(float(value)):
+        raise ValueError(f"{what} of train {train} is blank or not a whole number of seconds")
+    return int(value)
+
+
 def _per_train(p, train, rows, first_days, section_length, line_length, selection):
     days = first_days[str(train)].split(",")
     p.day_movement[train] = [1 if int(days[i]) == 1 else 0 for i in range(7)]
     p.route[train] = rows["MAVSTTNCODE"].to_list()
     p.block_route[train] = rows["MAVBLCKSCTN"].unique()[:-1]
-    p.starting_time[train] = selection.start_time[train]
-    p.stopping_time[train] = {i: j for i, j in zip(p.route[train], (rows["MANWTTDPRT"] - rows["MANWTTARVL"]).values)}
-    halts = {i: j for i, j in zip(p.route[train], rows["MANCSTPGTIME"].values)}
+    p.starting_time[train] = whole_seconds(selection.start_time[train], "MANWTTARVL", train)
+    dwell = (rows["MANWTTDPRT"] - rows["MANWTTARVL"]).values
+    p.stopping_time[train] = {i: whole_seconds(j, "MANWTTDPRT - MANWTTARVL", train) for i, j in zip(p.route[train], dwell)}
+    halts = {i: whole_seconds(j, "MANCSTPGTIME", train) for i, j in zip(p.route[train], rows["MANCSTPGTIME"].values)}
     for station, rev, crew, loco in zip(list(halts), rows["MACRVSLSTTN"].to_list(), rows["MACCREWCHNG"].to_list(),
                                         rows["MACLOCOCHANGE"].to_list()):
         halts[station] = required_halt(halts[station], rev, crew, loco)
@@ -91,7 +99,7 @@ def _per_train(p, train, rows, first_days, section_length, line_length, selectio
     p.min_travel_time[train] = {}
     for block in p.block_route[train]:
         p.block_length[block] = _length(block, section_length, line_length)
-        p.min_travel_time[train][block] = runtime[block]
+        p.min_travel_time[train][block] = whole_seconds(runtime[block], "MANRUNTIME", train)
     for block in p.block_route[train]:
         if not pd.isna(block) and block not in p.super_block_section:
             p.super_block_section[block] = coa[block]

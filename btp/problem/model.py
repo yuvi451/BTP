@@ -234,25 +234,26 @@ class TimetableModel:
         they repeat information already in the model)."""
         m = self.model
         self.LineVars = {}
+        routes = {}
+        for train, day in self.trains:
+            keys = list(self.Choice_Connection[f"{train}_{day}"])
+            if keys:
+                stations = {keys[i][0]: keys[i] for i in range(len(keys)) if i % 2 == 0}
+                stations[keys[-1][1]] = keys[-1]
+                blocks = {keys[i][1]: keys[i] for i in range(len(keys)) if i % 2 == 0}
+                routes[f"{train}_{day}"] = (stations, blocks, list(stations)[-1], list(stations))
         for train1, day1 in self.trains:
             name_1 = f"{train1}_{day1}"
             for train2, day2 in self.trains:
                 name_2 = f"{train2}_{day2}"
-                if name_1 <= name_2:
+                if name_1 <= name_2 or name_1 not in routes or name_2 not in routes:
                     continue
-                route1 = list(self.Choice_Connection[name_1])
-                route2 = list(self.Choice_Connection[name_2])
-                if not route1 or not route2:
-                    continue
-                station_1 = {route1[i][0]: route1[i] for i in range(len(route1)) if i % 2 == 0}
-                station_1[route1[-1][1]] = route1[-1]
-                blocks_1 = {route1[i][1]: route1[i] for i in range(len(route1)) if i % 2 == 0}
-                station_2 = {route2[i][0]: route2[i] for i in range(len(route2)) if i % 2 == 0}
-                station_2[route2[-1][1]] = route2[-1]
-                blocks_2 = {route2[i][1]: route2[i] for i in range(len(route2)) if i % 2 == 0}
+                station_1, blocks_1, last_1, _ = routes[name_1]
+                station_2, blocks_2, last_2, order_2 = routes[name_2]
                 common_stations = [s for s in station_1 if s in station_2]
+                if not common_stations:
+                    continue          # nothing is created for such a pair (blocks need a common station)
                 common_blocks = [b for b in blocks_1 if b in blocks_2 or "-".join(b.split("-")[::-1]) in blocks_2]
-                last_1, last_2 = list(station_1)[-1], list(station_2)[-1]
                 for station in common_stations:
                     line_1 = m.NewIntVar(1, MAX_LINE, f"line_{name_1}_{station}")
                     line_2 = m.NewIntVar(1, MAX_LINE, f"line_{name_1}_{station}")
@@ -261,11 +262,9 @@ class TimetableModel:
                     m.Add(line_1 == self._pair_line(name_1, station_1[station], 1 if station == last_1 else 0))
                     m.Add(line_2 == self._pair_line(name_2, station_2[station], 1 if station == last_2 else 0))
                 for block in common_blocks:
-                    if not common_stations:
-                        continue
                     block1 = block2 = block
-                    s1 = list(station_2).index(common_stations[0])
-                    s2 = list(station_2).index(common_stations[-1])
+                    s1 = order_2.index(common_stations[0])
+                    s2 = order_2.index(common_stations[-1])
                     if s1 > s2:
                         block2 = "-".join(block.split("-")[::-1])
                     if s1 == s2 and block2 not in blocks_2:

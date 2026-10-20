@@ -146,3 +146,44 @@ def test_empty_slice_returns_an_empty_result(tiny):
 
 def test_no_solution_reports_status():
     assert "UNKNOWN" in str(NoSolution("UNKNOWN")) and NoSolution("INFEASIBLE").status == "INFEASIBLE"
+
+
+# ---------------------------------------------------------------- bug fixes (docs/CHANGELOG.md)
+from dataclasses import replace
+
+from btp.decomposition.analysis import stations_for_route
+from conftest import baseline_csv
+
+
+def corridor(data):
+    return data.schedule[data.schedule["MAVSTTNCODE"].isin(stations_for_route(data.schedule, "HWH-CSMT"))]
+
+
+def test_blank_run_time_no_longer_crashes(tiny):
+    """A blank MANRUNTIME in a last row made the column float and the original model crashed (TypeError)."""
+    sched = tiny.schedule.copy()
+    sched["MANRUNTIME"] = sched["MANRUNTIME"].astype(float)
+    sched.loc[sched["MAVBLCKSCTN"].isna(), "MANRUNTIME"] = float("nan")
+    result, _ = solve_slice(corridor(replace(tiny, schedule=sched)), tiny, SolverSettings(train_cap=700))
+    pd.testing.assert_frame_equal(result_to_frame(result), baseline_csv("original_main.csv"), check_dtype=False)
+
+
+def test_fractional_minimum_time_is_a_clear_error(tiny):
+    sched = tiny.schedule.copy()
+    sched["MANRUNTIME"] = sched["MANRUNTIME"].astype(float) + 0.5
+    with pytest.raises(ValueError, match="MANRUNTIME"):
+        solve_slice(corridor(replace(tiny, schedule=sched)), tiny, SolverSettings())
+
+
+def test_revisiting_train_is_left_out_instead_of_crashing(tiny):
+    extra = tiny.schedule[tiny.schedule["MAVTRAINNUMBER"] == 12261].head(2).copy()
+    back = extra.iloc[[0]].copy()
+    extra["MAVTRAINNUMBER"] = back["MAVTRAINNUMBER"] = 12610
+    extra["MAVBLCKSCTN"] = extra["MAVCOABLCKSCTN"] = ["HWH-B", "B-HWH"]
+    back["MAVBLCKSCTN"] = back["MAVCOABLCKSCTN"] = float("nan")
+    sched = pd.concat([tiny.schedule, extra, back], ignore_index=True)
+    master = pd.concat([tiny.master, pd.DataFrame({"MAVTRAINNUMBER": ["12610"], "MAVDAYSOFSRVC": ["1,1,1,1,1,1,1"]})])
+    data = replace(tiny, schedule=sched, master=master)
+    assert 12610 not in {t for t, _ in select_trains(corridor(data), master).runs}
+    result, _ = solve_slice(corridor(data), data, SolverSettings(train_cap=700))
+    pd.testing.assert_frame_equal(result_to_frame(result), baseline_csv("original_main.csv"), check_dtype=False)
