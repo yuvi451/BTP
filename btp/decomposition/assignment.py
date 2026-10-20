@@ -66,7 +66,10 @@ def build_assignment(schedule, segments, extended, start, end):
     for stations in segments:
         for s in stations:
             position.setdefault(s, len(position))
-    grouped = schedule.groupby("MAVTRAINNUMBER")["MAVSTTNCODE"]
+    #Direction from the first and last CORRIDOR station of each train. (The original used the train's first and
+    #last station in the whole file, which on a file with full routes put both ends of most trains at position 0
+    #and called them all "with the chain"; on a corridor-only extract the two are the same.)
+    grouped = schedule[schedule["MAVSTTNCODE"].isin(position)].groupby("MAVTRAINNUMBER")["MAVSTTNCODE"]
     firsts, lasts, stations_of = grouped.first(), grouped.last(), grouped.apply(set)
 
     seg_sets = [set(s) for s in extended]
@@ -77,7 +80,7 @@ def build_assignment(schedule, segments, extended, start, end):
         touched = stations_of[number] & range_stations
         if not touched:
             continue
-        forward = position.get(lasts[number], 0) >= position.get(firsts[number], 0)
+        forward = position[lasts[number]] >= position[firsts[number]]
         direction[int(number)] = forward
         a.n_forward += forward
         a.n_backward += not forward

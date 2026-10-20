@@ -27,6 +27,7 @@ where the old code crashed, silently dropped data, or produced misleading output
 | 12 | `run_directional_pipeline.py:43-46` | importing the module changed `BTP_PIN_MODE` and `BTP_TRAIN_CAP` for the whole process (`run_monolithic_stretch.py` relied on it) | no environment variables: pin mode and train cap are explicit parameters / settings | same values, no hidden coupling |
 | 13 | `run_directional_pipeline.py:389,473` | recovery decided by matching exception text (`"No solution"`, `"status UNKNOWN"`) | `NoSolution` exception with a `status` | same decisions |
 | 14 | `diagnose_seam_pairs.py:20` | `--tag` accepted and ignored | removed | – |
+| 15 | `run_directional_pipeline.build_assignment:141-156` | a train's direction came from its first / last station in the **whole file**; stations outside the corridor defaulted to position 0, so on a file with full routes (the current all-India `data/`) a train entering and leaving outside the corridor was always "with the chain" (pass A) and pinned at the wrong end | direction from the train's first / last **corridor** station | identical on a corridor-only extract and on the test data; on the current `data/`, segments 0-2: pass A/B 724/78 → 629/173, whole corridor 2,017/571 → 1,778/810 |
 
 ## Behaviour changes that are not bug fixes
 

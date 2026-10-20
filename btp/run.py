@@ -34,12 +34,15 @@ def main(argv=None):
     parser.add_argument("--instance", action="append", help="instance name from the config (repeatable)")
     parser.add_argument("--config", default=config.DEFAULT_CONFIG)
     parser.add_argument("--results", default=config.RESULTS_DIR, help="where run folders are written")
+    parser.add_argument("--time-limit", type=float, default=None, help="override [settings] time_limit (s per solve)")
     parser.add_argument("--list", action="store_true", help="list approaches, variants and instances, then stop")
     parser.add_argument("--verbose", action="store_true", help="debug log (contains train numbers: do not share)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(message)s")
     logging.getLogger("ortools").setLevel(logging.WARNING)
     cfg = load_config(args.config)
+    if args.time_limit is not None:
+        cfg["settings"].time_limit = args.time_limit
     if args.list:
         print("approach modules:", ", ".join(approaches.available()))
         print("variants:", ", ".join(cfg.get("approaches", {})) or "-")

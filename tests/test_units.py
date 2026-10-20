@@ -187,3 +187,14 @@ def test_revisiting_train_is_left_out_instead_of_crashing(tiny):
     assert 12610 not in {t for t, _ in select_trains(corridor(data), master).runs}
     result, _ = solve_slice(corridor(data), data, SolverSettings(train_cap=700))
     pd.testing.assert_frame_equal(result_to_frame(result), baseline_csv("original_main.csv"), check_dtype=False)
+
+
+def test_direction_uses_corridor_stations_only():
+    """A train whose route starts and ends outside the corridor runs against the chain inside it: pass B."""
+    from btp.decomposition.assignment import build_assignment
+    segments = [["A", "B"], ["B", "C"]]
+    sched = pd.DataFrame({"MAVTRAINNUMBER": [1] * 5 + [2] * 3,
+                          "MAVSTTNCODE": ["Y", "C", "B", "A", "Z", "A", "B", "C"]})
+    a = build_assignment(sched, segments, extend_segments(segments), 0, 1)
+    assert (a.n_forward, a.n_backward) == (1, 1)
+    assert 1 in a.include_b[0] + a.include_b[1] and 2 in a.include_a[0]
