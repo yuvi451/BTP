@@ -1,0 +1,178 @@
+"""Which train is decided in which segment, and the per-segment allowance counter (was the planning half of
+run_directional_pipeline.py). See docs/MATHS.md §3 for the rules in formula form.
+
+Pass A = trains running with increasing trunk order, segments solved 0, 1, 2, ...; pass B = the others,
+segments solved in reverse. A train's home is the lowest segment it touches (A) / the highest segment owning one
+of its stations (B, a segment owning its stations except its first). A later segment schedules the train only
+if it passes that segment's pin station (then the train is pinned there, not re-decided). Two corrections: a
+segment never schedules a train it holds no block of ("block-less"), and every block of a route lies in a
+segment that schedules the train ("hole filling").
+"""
+import logging
+from dataclasses import dataclass, field
+
+from btp.problem.rules import counter_states
+from btp.problem.timetable import KEYS
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class Assignment:
+    include_a: dict = field(default_factory=dict)   # segment -> train numbers pass A schedules there
+    include_b: dict = field(default_factory=dict)   # segment -> train numbers pass B schedules there
+    fixed_a: dict = field(default_factory=dict)     # segment -> pass-A trains touching it (held fixed in pass B)
+    blockless: dict = field(default_factory=dict)   # "A"/"B" -> segment -> trains removed for owning no block
+    n_forward: int = 0
+    n_backward: int = 0
+
+    def trains(self, start, end):
+        """Every train either pass schedules in segments start..end."""
+        return {t for k in range(start, end + 1) for t in self.include_a[k] + self.include_b[k]}
+
+
+def extend_segments(segments):
+    """Each segment also gets the next segment's second station, so neighbours share a whole block."""
+    extended = []
+    for i, stations in enumerate(segments):
+        stations = list(stations)
+        if i + 1 < len(segments) and len(segments[i + 1]) > 1 and segments[i + 1][1] not in stations:
+            stations.append(segments[i + 1][1])
+        extended.append(stations)
+    return extended
+
+
+def route_pairs(schedule, stations):
+    """train number -> consecutive (station, next station) pairs of its route restricted to `stations`."""
+    rows = schedule[schedule["MAVSTTNCODE"].isin(stations)]
+    out = {}
+    for number, g in rows.groupby("MAVTRAINNUMBER", sort=False):
+        sts = g["MAVSTTNCODE"].tolist()
+        out[int(number)] = list(zip(sts[:-1], sts[1:]))
+    return out
+
+
+def build_assignment(schedule, segments, extended, start, end):
+    """Assignment of the trains touching segments start..end (segments = original lists, extended = with
+    overlap)."""
+    owner_a, owner_b = {}, {}
+    for k in range(start, end + 1):
+        for s in segments[k]:
+            owner_a.setdefault(s, k)
+        for s in segments[k][1:]:
+            owner_b[s] = k
+    range_stations = set(owner_a)
+    position = {}
+    for stations in segments:
+        for s in stations:
+            position.setdefault(s, len(position))
+    grouped = schedule.groupby("MAVTRAINNUMBER")["MAVSTTNCODE"]
+    firsts, lasts, stations_of = grouped.first(), grouped.last(), grouped.apply(set)
+
+    seg_sets = [set(s) for s in extended]
+    a = Assignment(include_a={k: [] for k in range(start, end + 1)}, include_b={k: [] for k in range(start, end + 1)},
+                   fixed_a={k: [] for k in range(start, end + 1)})
+    direction = {}
+    for number in stations_of.index:
+        touched = stations_of[number] & range_stations
+        if not touched:
+            continue
+        forward = position.get(lasts[number], 0) >= position.get(firsts[number], 0)
+        direction[int(number)] = forward
+        a.n_forward += forward
+        a.n_backward += not forward
+        home_a = max(min(owner_a[s] for s in touched), start)
+        home_b = min(max(owner_b.get(s, start) for s in touched), end)
+        for k in range(start, end + 1):
+            if not stations_of[number] & seg_sets[k]:
+                continue
+            if forward:
+                a.fixed_a[k].append(int(number))
+                if home_a == k or (home_a < k and extended[k][0] in stations_of[number]):
+                    a.include_a[k].append(int(number))
+            else:
+                pin_b = extended[k + 1][1] if (k < end and len(extended[k + 1]) > 1) else None
+                if home_b == k or (home_b > k and pin_b is not None and pin_b in stations_of[number]):
+                    a.include_b[k].append(int(number))
+    _drop_blockless_and_fill_holes(a, schedule, range_stations, seg_sets, direction, start, end)
+    return a
+
+
+def _drop_blockless_and_fill_holes(a, schedule, range_stations, seg_sets, direction, start, end):
+    """A segment schedules a train only if it holds one of the train's blocks (else it would re-decide a lone
+    station whose next block another segment owns: the BIA seam), and every block of a train's route must lie in
+    a segment that schedules the train (spur trains: the junction segments)."""
+    filled, dropped = {"A": 0, "B": 0}, {"A": 0, "B": 0}
+    blocks_of = route_pairs(schedule, range_stations)
+    for include, label in ((a.include_a, "A"), (a.include_b, "B")):
+        members = {k: set(v) for k, v in include.items()}
+        a.blockless[label] = {}
+        for k in list(members):
+            keep = {n for n in members[k] if any(s1 in seg_sets[k] and s2 in seg_sets[k]
+                                                 for s1, s2 in blocks_of.get(n, ()))}
+            dropped[label] += len(members[k]) - len(keep)
+            a.blockless[label][k] = members[k] - keep
+            members[k] = keep
+        for number, pairs in blocks_of.items():
+            if direction.get(number) != (label == "A"):
+                continue
+            #A train may have no membership left (it lives on a spur whose home segment holds none of its blocks);
+            #seeding it from block coverage below is what keeps it in the timetable, so do not skip it.
+            mine = [k for k in range(start, end + 1) if number in members[k]]
+            for s1, s2 in pairs:
+                if any(s1 in seg_sets[k] and s2 in seg_sets[k] for k in mine):
+                    continue
+                options = [k for k in range(start, end + 1) if s1 in seg_sets[k] and s2 in seg_sets[k]]
+                if not options:
+                    continue
+                pick = min(options) if label == "A" else max(options)
+                members[pick].add(number)
+                mine = sorted(set(mine) | {pick})
+                filled[label] += 1
+        for k in include:
+            include[k] = sorted(members[k])
+    if any(filled.values()) or any(dropped.values()):
+        log.info("segment memberships: hole filling added A %d, B %d; dropped as block-less A %d, B %d",
+                 filled["A"], filled["B"], dropped["A"], dropped["B"])
+
+
+def route_blocks(rows):
+    """A train's blocks in route order as the model builds them (unique, last one dropped)."""
+    return list(rows["MAVBLCKSCTN"].unique()[:-1])
+
+
+def chunk_counters(schedule, stations, length):
+    """train number -> (blocks over the whole range, allowance counter before each block)."""
+    rows = schedule[schedule["MAVSTTNCODE"].isin(stations)]
+    out = {}
+    for number, g in rows.groupby("MAVTRAINNUMBER", sort=False):
+        blocks = route_blocks(g)
+        out[int(number)] = (blocks, counter_states(blocks, length))
+    return out
+
+
+def segment_offsets(segment_rows, counters):
+    """train number -> counter value at its first block inside this segment (so allowances equal those of the
+    undecomposed model)."""
+    offsets = {}
+    for number, g in segment_rows.groupby("MAVTRAINNUMBER", sort=False):
+        blocks = route_blocks(g)
+        whole, states = counters.get(int(number), ([], []))
+        if blocks and blocks[0] in whole:
+            offsets[int(number)] = states[whole.index(blocks[0])]
+    return offsets
+
+
+def merge_last_wins(indexed_states):
+    """Merge result dicts in the given order, a later one overwriting the same (run, node). Returns
+    (merged, owner) with owner[run][node] = index of the state that wrote it last."""
+    merged = {key: {} for key in KEYS}
+    owner = {}
+    for idx, state in indexed_states:
+        for train, nodes in state["Entry_Timings"].items():
+            for key in merged:
+                merged[key].setdefault(train, {}).update(state[key].get(train, {}))
+            owned = owner.setdefault(train, {})
+            for node in nodes:
+                owned[node] = idx
+    return merged, owner

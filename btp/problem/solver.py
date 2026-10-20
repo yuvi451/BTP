@@ -38,16 +38,17 @@ class SolverSettings:
     relative_gap: float = 0.03
     seed: int = 1                   # CP-SAT random_seed (1 is CP-SAT's default)
     train_cap: int | None = None    # first N runs only (the original's [0:700] slice; None = all)
+    flex_window: int = 600          # +/- s around a run's booked start
     log_search: bool = False        # CP-SAT search log on stdout
 
 
 class NoSolution(RuntimeError):
     """The solver found no timetable. status is the CP-SAT status name (INFEASIBLE, UNKNOWN = time limit hit)."""
 
-    def __init__(self, status):
+    def __init__(self, status, message=None):
         self.status = status
-        super().__init__(f"No solution (solver status {status}; UNKNOWN means none was found within the time limit, "
-                         "which is not a proof of infeasibility)")
+        super().__init__(message or f"No solution (solver status {status}; UNKNOWN means none was found within the "
+                                    "time limit, which is not a proof of infeasibility)")
 
 
 def read_back(slice_df):
@@ -63,7 +64,7 @@ def model_runs(selection, train_cap=None):
     return runs if train_cap is None else runs[:train_cap]
 
 
-def solve_slice(slice_df, data, settings, *, pin_station=NO_PIN_STATION, flex_window=600, pinned=None, fixed=None,
+def solve_slice(slice_df, data, settings, *, pin_station=NO_PIN_STATION, flex_window=None, pinned=None, fixed=None,
                 distance_offset=None, line_domain=None, pin_mode="entry_exit_line", pin_filter="all",
                 fix_valid_lines=False):
     """Schedule every train of `slice_df` (rows of the schedule at the stations to solve).
@@ -77,6 +78,7 @@ def solve_slice(slice_df, data, settings, *, pin_station=NO_PIN_STATION, flex_wi
     """
     if pin_mode not in PIN_MODES or pin_filter not in PIN_FILTERS:
         raise ValueError(f"pin_mode must be one of {PIN_MODES}, pin_filter one of {PIN_FILTERS}")
+    flex_window = settings.flex_window if flex_window is None else flex_window
     t0 = time.time()
     schedule = read_back(slice_df)
     selection = select_trains(schedule, data.master)
