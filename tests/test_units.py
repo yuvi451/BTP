@@ -1,0 +1,148 @@
+"""Unit tests of the shared pieces (hand-built inputs with known answers)."""
+import pandas as pd
+import pytest
+
+from btp.decomposition.assignment import extend_segments, merge_last_wins
+from btp.decomposition.segments import build_segments
+from btp.problem.checks import check_structure, find_conflicts
+from btp.problem.data import FILES, ProblemData, numeric_train_numbers, read_master
+from btp.problem.filtering import select_trains
+from btp.problem.rules import (allowance_step, allowed_pairs, block_length_lookup, canonical, counter_states,
+                               needs_fallback, required_halt, reverse, running_days)
+from btp.problem.solver import NoSolution, SolverSettings, solve_slice
+from btp.problem.timetable import frame_to_result, journeys, objective, result_to_frame, subset
+
+
+# ---------------------------------------------------------------- data
+def test_missing_files_are_named(tmp_path):
+    with pytest.raises(FileNotFoundError, match="Train_Master.csv"):
+        ProblemData.load(str(tmp_path))
+
+
+def test_text_train_numbers_become_integers():
+    df = pd.DataFrame({"MAVTRAINNUMBER": ["12261", "A123", "12262", "7.5"], "x": [1, 2, 3, 4]})
+    out = numeric_train_numbers(df)
+    assert out["MAVTRAINNUMBER"].tolist() == [12261, 12262]
+    assert str(out["MAVTRAINNUMBER"].dtype) == "int64"
+
+
+def test_master_with_bad_bytes_and_numeric_numbers(tmp_path):
+    path = tmp_path / FILES["master"]
+    path.write_bytes(b"MAVTRAINNUMBER,MAVDAYSOFSRVC,MAVTRAINNAME\n12261,\"1,1,1,1,1,1,1\",DURONTO \x96 EXP\n")
+    master = read_master(str(path))
+    assert master["MAVTRAINNUMBER"].tolist() == ["12261"]          # text, so str(number) lookups work
+
+
+# ---------------------------------------------------------------- rules
+def test_allowance_counter():
+    assert allowance_step(12.5, 0.0) == (60, 12.5)        # int(12.5 * 4.8) = 60 by the 4.8 s/km rule
+    assert allowance_step(2.0, 0.0) == (9, 2.0)           # int(9.6)
+    assert allowance_step(6.0, 20.0) == (60, 1.0)         # 26 km reaches 25: flat 60 s, counter - 25
+    assert counter_states(["a", "b", "c"], {"a": 12.5, "b": 6.0, "c": 7.5}.get) == [0.0, 12.5, 18.5]
+
+
+def test_required_halt():
+    assert required_halt(120, "N", "N", "N") == 120
+    assert required_halt(120, "Y", "N", "N") == 300
+    assert required_halt(120, "Y", "Y", "Y") == 1200
+    assert required_halt(900, "N", "Y", "N") == 900
+
+
+def test_block_names():
+    assert canonical("B-A") == canonical("A-B") == "A-B"
+    assert canonical("BSL") == "BSL" and reverse("A-B") == "B-A"
+
+
+def test_block_length_lookup():
+    blocks = pd.DataFrame({"MAVBLCKSCTN": ["A-B", "A-B", "B-C"], "MANINTRDIST": [5.0, 9.0, None]})
+    lines = pd.DataFrame({"MAVBLCKSCTN": ["C-D"], "MANLINELENGTH": [3.0]})
+    length = block_length_lookup(blocks, lines)
+    assert (length("A-B"), length("B-C"), length("C-D"), length("X-Y")) == (5.0, 0.0, 3.0, 0.0)
+
+
+def test_allowed_pairs_and_fallback():
+    pairs = {("A", "A-B"): [(1, 1), (2, 2)], ("B", "A-B"): [(3, 1)]}
+    assert allowed_pairs("A", "A-B", {}, pairs, {}) == {(1, 1), (2, 2)}
+    assert allowed_pairs("A-B", "B", {}, pairs, {}) == {(1, 3)}                  # flipped: block line first
+    del pairs[("B", "A-B")]                                                      # no rule at the arrival station
+    assert needs_fallback("A-B", "B", {}, pairs)
+    assert allowed_pairs("A-B", "B", {}, pairs, {}) == {(1, 1), (2, 2)}          # physical reading (flipped)
+    pairs[("A", "A-B")] = [(1, 2)]
+    assert allowed_pairs("A-B", "B", {}, pairs, {}, model_fallback=True) == {(1, 2)}   # the model: un-flipped
+    assert allowed_pairs("A-B", "B", {}, pairs, {}) == {(2, 1)}
+
+
+def test_running_days_first_row_wins_and_bad_rows_are_skipped():
+    master = pd.DataFrame({"MAVTRAINNUMBER": ["1", "1", "2", "X"],
+                           "MAVDAYSOFSRVC": ["1,0,0,0,0,0,1", "0,1,0,0,0,0,0", "bad", "1,1,1,1,1,1,1"]})
+    assert running_days(master) == {1: [0, 6]}
+
+
+# ---------------------------------------------------------------- checks
+def test_find_conflicts_overlap_point_and_week_wrap():
+    assert find_conflicts([(0, 100, 0), (50, 150, 1)]) == {(0, 1): ("overlap", 50)}
+    assert find_conflicts([(0, 100, 0), (100, 200, 1)]) == {}                    # touching is fine
+    assert find_conflicts([(0, 100, 0), (40, 40, 1)]) == {(0, 1): ("point", 0)}
+    week = 604800
+    assert find_conflicts([(week - 50, week + 50, 0), (20, 30, 1)]) == {(0, 1): ("overlap", 10)}
+
+
+def run(train, nodes):
+    return [(train, n, e, x, line) for n, e, x, line in nodes]
+
+
+def test_check_structure_counts_known_defects():
+    rows = run("1_0", [("A", 0, 10, 1), ("A-B", 10, 100, 1), ("B", 100, 110, 1)])
+    rows += run("2_0", [("A", 50, 60, 1), ("A-B", 61, 150, 1), ("B", 150, 160, 2)])      # gap 60->61, overlap on A-B
+    rows += [("1_0", "A", 0, 11, 1)]                                                      # disagreeing duplicate
+    rows += run("3_0", [("C", 0, 5, 1), ("D", 5, 9, 1)])                                  # two stations in a row
+    df = pd.DataFrame(rows, columns=["Train", "Node", "Entry_Time", "Exit_Time", "Line_Assigned"])
+    r = check_structure(df, {1: [0], 2: [0], 3: [0]})
+    assert (r["disagreeing_duplicates"], r["continuity_breaks"], r["pattern_breaks"]) == (1, 1, 1)
+    assert r["weekly"]["overlaps"] == 1               # A-B line 1: 10-100 against 61-150
+    r2 = check_structure(df, {1: [0], 2: [1], 3: [0]})
+    assert r2["weekly"]["overlaps"] == 0              # train 2 runs on another weekday: no conflict
+
+
+# ---------------------------------------------------------------- timetable
+def test_objective_and_round_trip():
+    result = {"Entry_Timings": {"1_0": {"A": 0, "A-B": 10, "B": 100}, "2_0": {"B": 5, "B-A": 7, "A": 50}},
+              "Exit_Timings": {"1_0": {"A": 10, "A-B": 100, "B": 110}, "2_0": {"B": 7, "B-A": 50, "A": 60}},
+              "Line_Assigned": {"1_0": {"A": 1, "A-B": 2, "B": 1}, "2_0": {"B": 1, "B-A": 1, "A": 1}}}
+    df = result_to_frame(result)
+    assert journeys(df) == {"1_0": 100.0, "2_0": 45.0} and objective(df) == 145.0
+    assert frame_to_result(df) == result
+    assert list(subset(result, lambda n: n == 2)["Entry_Timings"]) == ["2_0"]
+
+
+# ---------------------------------------------------------------- decomposition
+def test_extend_and_merge():
+    assert extend_segments([["A", "B"], ["B", "C", "D"], ["D", "E"]]) == [["A", "B", "C"], ["B", "C", "D", "E"], ["D", "E"]]
+    s1 = {"Entry_Timings": {"t": {"A": 1, "B": 2}}, "Exit_Timings": {"t": {"A": 1, "B": 2}}, "Line_Assigned": {"t": {"A": 1, "B": 1}}}
+    s2 = {"Entry_Timings": {"t": {"B": 5}}, "Exit_Timings": {"t": {"B": 6}}, "Line_Assigned": {"t": {"B": 2}}}
+    merged, owner = merge_last_wins([(0, s1), (1, s2)])
+    assert merged["Entry_Timings"]["t"] == {"A": 1, "B": 5} and owner["t"] == {"A": 0, "B": 1}
+
+
+def test_build_segments_shares_boundary_stations():
+    trunk = ["A", "B", "C", "D", "E"]
+    segs = build_segments(trunk, {}, {}, set(), target=2, metric="stations")
+    assert [s["stations"] for s in segs] == [["A", "B"], ["B", "C"], ["C", "D"], ["D", "E"]]
+
+
+# ---------------------------------------------------------------- filtering and solver edge cases
+def test_select_trains_rules():
+    sched = pd.DataFrame({"MAVTRAINNUMBER": [12001, 12001, 31002, 31002, 12003, 12003, 123456, 123456],
+                          "MAVSTTNCODE": ["A", "B"] * 4, "MANWTTARVL": [0, 100, 0, 50, 0, 400, 0, 10]})
+    master = pd.DataFrame({"MAVTRAINNUMBER": ["12001", "31002", "123456"], "MAVDAYSOFSRVC": ["1,1,0,0,0,0,0"] * 3})
+    sel = select_trains(sched, master)
+    assert sel.runs == [(12001, 0), (12001, 1)]       # 3...: filtered; 12003: not in master; > 99999: filtered
+
+
+def test_empty_slice_returns_an_empty_result(tiny):
+    result, stats = solve_slice(tiny.schedule.iloc[0:0], tiny, SolverSettings())
+    assert result["Entry_Timings"] == {} and stats["status"] == "EMPTY"
+
+
+def test_no_solution_reports_status():
+    assert "UNKNOWN" in str(NoSolution("UNKNOWN")) and NoSolution("INFEASIBLE").status == "INFEASIBLE"
