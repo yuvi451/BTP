@@ -8,4 +8,5 @@ Rows read: 98   runs: 10   distinct trains: 10   nodes: 22
 [7] running:     44 blocks tested, 0 without a run time; VIOLATIONS: 0
 [8] connections: 88 node pairs tested, 0 with no rule found; VIOLATIONS: 0
     of the pairs with no direct Line_Connections rule, 1 are accepted only by the model's reading (first station's pairs, un-flipped) and are not counted above; 0 fail both readings
+[9] TA's checks (reference/block_overlap.py): 612 week rows, 0 runs not in Train_Master; block OVERLAPS: 0; station OVERLAPS: 0
 VERDICT: feasible

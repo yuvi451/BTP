@@ -3,6 +3,7 @@
 Every function here is what the CP-SAT model does; the checkers re-derive the rules from the raw
 tables through these functions (not through the model's own preprocessing), so they stay independent of it.
 """
+import numpy as np
 import pandas as pd
 
 DAY = 86400
@@ -60,6 +61,14 @@ def required_halt(stop_time, reversal, crew, loco):
         if flag == "Y":
             need = max(need, minimum)
     return need
+
+
+def required_halts(rows):
+    """required_halt of every row of a schedule frame, as an array (a blank stop time counts as 0)."""
+    halt = rows["MANCSTPGTIME"].fillna(0).to_numpy(float)
+    for flag, minimum in FLAG_MIN_HALT.items():
+        halt = np.maximum(halt, minimum * (rows[flag] == "Y").to_numpy())
+    return halt
 
 
 def block_length_lookup(blocks, block_lines):

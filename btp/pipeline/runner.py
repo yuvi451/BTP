@@ -6,6 +6,7 @@ results/<approach>/<timestamp>/
     summary.json                one entry per instance (status, runtime, metrics)
     <instance>/solution.csv     the timetable (data-derived: results/ is gitignored)
     <instance>/metrics.json     status, runtime, the approach's own info, independent metrics
+    <instance>/ta/              the TA's checks: MIP_Output_BTP.xlsx (his input layout), the week table, his listings
     <instance>/error.txt        traceback, if the approach failed on this instance
 """
 import copy
@@ -52,8 +53,9 @@ def _json(path, obj):
         json.dump(obj, fh, indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o))
 
 
-def run_one(module, params, instance):
-    """Solve and score one instance; never raises (a failure becomes a 'failed' record)."""
+def run_one(module, params, instance, workdir=None):
+    """Solve and score one instance; never raises (a failure becomes a 'failed' record). The TA's files go to
+    workdir/ta if workdir is given."""
     record = {"instance": instance.name, "status": "ok", "error": None}
     t0 = time.time()
     try:
@@ -69,7 +71,8 @@ def run_one(module, params, instance):
         return record, None
     record["info"] = solution.info
     try:
-        record["metrics"] = evaluate(instance, solution.timetable, solution.info)
+        record["metrics"] = evaluate(instance, solution.timetable, solution.info,
+                                     os.path.join(workdir, "ta") if workdir else None)
     except Exception as err:
         record.update(status="failed", error=f"evaluation failed: {type(err).__name__}: {err}",
                       traceback=traceback.format_exc())
@@ -103,9 +106,9 @@ def run(approach_names, instance_names, cfg, results_dir=None):
             summary = []
             for inst_name, instance in built.items():
                 log.info("%s on %s ...", name, inst_name)
-                record, solution = run_one(module, params, instance)
                 out = os.path.join(run_dir, inst_name)
                 os.makedirs(out)
+                record, solution = run_one(module, params, instance, out)
                 if solution is not None:
                     solution.timetable.to_csv(os.path.join(out, "solution.csv"), index=False)
                 if record.get("traceback"):
@@ -129,4 +132,5 @@ def one_line(record):
         return f"{head} -- {record['error'][:200]}"
     m = record["metrics"]
     return (f"{head}; objective {m['objective']:,.0f}; {'FEASIBLE' if m['feasible'] else 'NOT feasible'} "
-            f"({m['violations']} violations, {m['trains_scheduled']}/{m['trains_expected']} trains)")
+            f"({m['violations']} violations, {m['trains_scheduled']}/{m['trains_expected']} trains; TA checks: "
+            f"{m['ta_block_overlaps']} block / {m['ta_station_overlaps']} station overlaps)")

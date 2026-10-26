@@ -52,7 +52,7 @@ model's filter keeps is present; compares with the railway's own timetable; save
 
 | | |
 |---|---|
-| `btp.problem.solver.solve_slice(rows, data, settings, pinned=, pin_station=, pin_exit=, fixed=, distance_offset=, line_domain=, true_origins=)` | the model on any set of schedule rows; returns `(result dict, stats)`; raises `NoSolution` (`.status` is `INFEASIBLE` or `UNKNOWN` = time limit) |
+| `btp.problem.solver.solve_slice(rows, data, settings, pinned=, pin_station=, fixed=, distance_offset=, line_domain=, true_origins=)` | the model on any set of schedule rows; returns `(result dict, stats)`; raises `NoSolution` (`.status` is `INFEASIBLE` or `UNKNOWN` = time limit) |
 | `btp.problem.timetable` | `result_to_frame`, `subset`, `empty_result`, `objective`, `journeys` |
 | `btp.decomposition.assignment` | `extend_segments`, `build_assignment`, `merge_last_wins`, `chunk_counters`, `segment_offsets` |
 | `btp.decomposition.lookahead.build_line_domains` | per-train lines that can still complete the route |

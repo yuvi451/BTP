@@ -16,7 +16,7 @@ leaderboard of the decomposition that caused it and cannot be patched into the e
 
 | You want | You edit |
 |---|---|
-| the same decomposition with other settings (budget, number of segments, time limit, mode) | one entry in `experiments/config.toml` |
+| the same decomposition with other settings (threshold, parts, weights, time limit, mode) | one entry in `experiments/config.toml` |
 | a new way of cutting | one new file in `cuts/` + one config entry |
 | a new handover / ordering rule | one new file in `schemes/` + one config entry |
 | a different decomposition axis (not a cut), like train priority | one new file in `btp/approaches/` (see `priority_groups.py`) |
@@ -40,7 +40,7 @@ def cut(ctx, params):
 2. add to `experiments/config.toml`
 
 ```toml
-[approaches.single_every10_first]
+[approaches.every10_first]
 module = "segmented"
 cut = "every_n"
 cut_params = { n = 10 }
@@ -52,8 +52,8 @@ time_limit = 3600
 3. preview it on the real data without solving, then run it and compare
 
 ```
-python -m btp.tools.cut_report --approach single_every10_first --instance hwh_stretch_0_60
-python -m btp.run --approach single_every10_first --instance hwh_stretch_0_60
+python -m btp.tools.cut_report --approach every10_first --instance hwh_stretch_0_60
+python -m btp.run --approach every10_first --instance hwh_stretch_0_60
 python -m btp.compare
 ```
 
@@ -74,24 +74,27 @@ congestion tables: `ctx.station_metric("trains_per_line" | "occupation", day_wei
 
 `run(instance, params) -> Solution`, with `ALL_FORWARD` (True = every train is treated as running with the sweep, so
 there is no second pass). `instance` already carries the cut (`segments`, `extended`, `start`, `end`) and the train
-assignment. `two_pass.py` and `single_pass.py` reuse `btp.approaches.directional.Directional` (`solve_a`, `solve_b`,
-`_segment`, `StateStore`); copy one of them for a new scheme.
+assignment. `two_pass.py` and `single_pass.py` are each one call to `btp.approaches.directional.Directional`
+(`single_pass=True`: pass A only, start window kept at the true origin), which holds the building blocks (`solve_a`,
+`solve_b`, `_segment`, `StateStore`); start a new scheme from it.
 
 ## The cuts and schemes that exist
 
 | File | Meaning |
 |---|---|
+| `cuts/equal_parts.py` | the basic division: `parts` stretches with the same number of trunk stations |
 | `cuts/current.py` | the RMCP cut: grow a segment along the trunk to a `budget` of distinct trains (or reuse the instance's segment file) |
-| `cuts/metric_m1.py` | trains per line at stations |
-| `cuts/metric_m2.py` | trains per line on blocks |
-| `cuts/metric_m3.py` | weighted trains: occupation time (halt + `delta`) per line, UIC-406 style |
+| `cuts/metric_m1.py` | congestion on stations: trains per station line (`day_weighted`: d/7 per train) |
+| `cuts/metric_m2.py` | congestion on block lines: trains per block line |
+| `cuts/metric_m3.py` | train weights by visit: passing / stopping / starting-ending (`weights`), or occupation time (`weighting = "occupation"`) |
 | `cuts/junctions.py` | cut at the junctions; `max_trains` splits stretches that are too big |
 | `schemes/two_pass.py` | pass A (trains with the sweep), then pass B (the others, pass A fixed) |
 | `schemes/single_pass.py` | one sweep with both directions; **experimental**, see its docstring |
 
-Metric cuts take `n_segments` (or an explicit `budget`), `rule = "greedy"` (balanced loads) or `"valley"` (boundaries at
-the quietest stations, each segment at most `slack` times the balanced budget). The reasoning is in
-`docs/DECOMPOSITION_STRATEGIES.md`.
+Metric cuts take `threshold` (close a segment when its load would exceed threshold x the median station load; 7 by
+default) or `n_segments` instead, and `rule = "greedy"` or `"valley"` (the same number of segments, boundaries at the
+quietest stations, each segment at most `slack` times the threshold load). The reasoning and the measured effect of
+the threshold: `docs/DECOMPOSITION_STRATEGIES.md`.
 
 ## Things to know before trusting a number
 

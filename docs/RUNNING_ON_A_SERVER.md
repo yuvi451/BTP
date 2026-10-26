@@ -25,7 +25,7 @@ export BTP_RESULTS_DIR=/path/to/results                     # one folder per run
 Each variant on each instance is an independent run: start them as separate jobs.
 
 ```
-.venv/bin/python scripts/job_list.py --instance hwh_corridor                 # one command per variant, to copy or pipe
+.venv/bin/python scripts/job_list.py --instance hwh_corridor --suite meeting # one command per variant, to copy or pipe
 .venv/bin/python scripts/job_list.py --instance hwh_corridor --prefix "sbatch --wrap="    # wrap each for a scheduler
 ```
 
@@ -36,12 +36,12 @@ A Slurm-style job (adapt to the cluster; one core and enough memory for the whol
 
 ```
 #!/bin/bash
-#SBATCH --job-name=btp_single_m3_first
+#SBATCH --job-name=btp_m3_first
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=16G
 #SBATCH --time=48:00:00
 source .venv/bin/activate
-python -m btp.run --approach single_m3_first --instance hwh_corridor
+python -m btp.run --approach m3_first --instance hwh_corridor
 ```
 
 ## Reading the results
@@ -58,8 +58,9 @@ of each direction against the railway's timetable.
 
 ## Suggested order
 
-1. `smoke` on the server (synthetic data, seconds).
-2. `cut_report` for every cut on `hwh_corridor` (counts only, no solving): confirm the segment counts and sizes.
-3. Every variant on `hwh_stretch_0_30` in `first_feasible` mode (minutes): does a single pass find feasible timetables?
-4. The same in `timed` mode, then on `hwh_stretch_0_60`, then on `hwh_corridor`.
-5. `compare` and `ta_validate` on every result that is feasible.
+1. `python -m btp.tools.smoke --suite meeting` on the server (synthetic data, seconds): 0 problems.
+2. `python -m btp.tools.cut_report --suite meeting --instance hwh_corridor` (counts only, no solving): the segment
+   counts and sizes of docs/DECOMPOSITION_STRATEGIES.md section 10.
+3. The `*_first` variants of the suite on `hwh_stretch_0_30` (minutes): does each find a feasible timetable?
+4. The `*_timed` variants there, then both on `hwh_stretch_0_60`, then on `hwh_corridor` (with a `tag` each).
+5. `python -m btp.compare`. The TA's checks are already in every result (`ta_overlaps`; files in `<instance>/ta/`).

@@ -182,10 +182,10 @@ class TimetableModel:
                 restricted += 1
         log.info("lookahead line restrictions: %d", restricted)
 
-    def pin_boundary(self, pinned, pin_station, pin_exit):
+    def pin_boundary(self, pinned, pin_station):
         """Hand-over from earlier segments of the same pass.
 
-        For each run also in `pinned`: pin entry and line (and exit, if pin_exit) at the pin station (or, for a run
+        For each run also in `pinned`: pin entry and line (not exit: this segment decides it) at the pin station (or, for a run
         that never passes it, at its first node here that an earlier segment decided); pin completely every
         earlier-decided node before that station; and pin completely its last node here if an earlier segment
         decided it (the run leaves into territory an already-solved segment owns)."""
@@ -201,8 +201,6 @@ class TimetableModel:
                     continue
                 n_fallback += 1
             self.model.Add(self.entry[name][station] == decided[station])
-            if pin_exit:
-                self.model.Add(self.exit[name][station] == pinned["Exit_Timings"][name][station])
             self.model.Add(self.line[name][station] == int(pinned["Line_Assigned"][name][station]))
             if station in nodes:
                 for node in nodes[:nodes.index(station)]:

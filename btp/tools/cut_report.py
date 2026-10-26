@@ -2,10 +2,12 @@
 boundaries fall. Counts only; the segment list is written to output/decomposition/ and can be used as a segment file.
 
 Usage:
-    python -m btp.tools.cut_report --approach single_m3_timed --approach single_m1_timed --instance hwh_stretch_0_60
-    python -m btp.tools.cut_report --cut metric_m3 --param n_segments=40 --param rule=valley --instance hwh_stretch_0_60
+    python -m btp.tools.cut_report --suite meeting --instance hwh_corridor
+    python -m btp.tools.cut_report --approach m3_timed --approach m1_timed --instance hwh_stretch_0_60
+    python -m btp.tools.cut_report --cut metric_m3 --param threshold=13 --param rule=valley --instance hwh_stretch_0_60
 
-An approach must be a 'segmented' variant of the config (its cut and cut_params are used). 'distinct trains' is the
+It also prints the trains by running days a week and the share of passing / stopping / terminal visits. An approach
+must be a 'segmented' variant of the config (its cut and cut_params are used). 'distinct trains' is the
 number of different trains that touch the segment's stations: the size of what its solver has to place (in a single
 pass, both directions together).
 """
@@ -18,12 +20,11 @@ import numpy as np
 import pandas as pd
 
 from btp import config
+from btp.approaches.segmented import HARD_TRAINS
 from btp.decomposition import cuts
 from btp.decomposition.cuts.context import CutContext
 from btp.pipeline import instances
-from btp.run import load_config
-
-HARD_TRAINS = 140
+from btp.run import load_config, suite
 
 
 def parse_params(items):
@@ -49,6 +50,7 @@ def describe(ctx, segments, label):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--approach", action="append", help="a 'segmented' variant of the config (repeatable)")
+    parser.add_argument("--suite", action="append", help="the 'segmented' variants of a [suites] list (repeatable)")
     parser.add_argument("--cut", help="a cut module, instead of --approach")
     parser.add_argument("--param", action="append", help="key=value for --cut (repeatable)")
     parser.add_argument("--instance", required=True)
@@ -62,8 +64,12 @@ def main(argv=None):
     ctx = CutContext.from_instance(instance)
     print(f"instance {args.instance}: {len(instance.stations)} stations, trunk {len(ctx.trunk)}, spur stations "
           f"{len(ctx.spurs)}, junctions on the trunk {len(ctx.junction_positions())}")
+    visits = ctx.visits()
+    days = visits.drop_duplicates("MAVTRAINNUMBER")["d"].value_counts().sort_index()
+    print("trains by running days a week: " + ", ".join(f"{d}: {n}" for d, n in days.items()))
+    print("visits: " + ", ".join(f"{k} {share:.1%}" for k, share in visits["kind"].value_counts(normalize=True).items()))
     jobs = []
-    for name in args.approach or []:
+    for name in dict.fromkeys((args.approach or []) + [n for s in args.suite or [] for n in suite(cfg, s)]):
         spec = dict(cfg.get("approaches", {}).get(name, {}))
         if spec.get("module", name) != "segmented":
             print(f"{name}: not a 'segmented' variant, skipped")
@@ -72,7 +78,7 @@ def main(argv=None):
     if args.cut:
         jobs.append((args.cut, args.cut, parse_params(args.param)))
     if not jobs:
-        raise SystemExit("nothing to do: give --approach and/or --cut")
+        raise SystemExit("nothing to do: give --approach, --suite and/or --cut")
     out_dir = config.guard_not_data_dir(config.DECOMPOSITION_DIR)
     os.makedirs(out_dir, exist_ok=True)
     for label, cut_name, cut_params in jobs:

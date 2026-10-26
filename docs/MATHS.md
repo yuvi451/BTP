@@ -81,7 +81,7 @@ Overlap      P'_k = P_k ∪ { second station of P_{k+1} }          (neighbours s
 ```
 With Q = 100 this gives 251 segments, almost all 2 stations wide (3 with the overlap).
 
-Other ways of cutting (congestion metrics M1–M3, junctions) and of ordering the solves (single pass, train
+Other ways of cutting (basic division, congestion metrics M1–M3, junctions) and of ordering the solves (single pass, train
 priority) are written as formulas in `docs/DECOMPOSITION_STRATEGIES.md`; the cut above is `cuts/current.py`.
 
 ## 3. Which trains are decided where (`btp/decomposition/assignment.build_assignment`)

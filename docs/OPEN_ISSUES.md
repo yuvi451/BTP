@@ -55,30 +55,43 @@ its real-data solve times are not measured yet (step 2 above).
 
 Each of these is a new file in `btp/approaches/`.
 
+## The TA's validator
+
+- `reference/block_overlap.py` is used unchanged. Two things in it to know when reading its result:
+  - his `day_to_week` matches a train by comparing Train_Master's train column with text. When every value in
+    that column is numeric, pandas reads it as numbers, no train matches, the week table is empty, and both checks
+    print nothing, which looks like a pass. `btp.tools.ta_validate --ta-week` warns when that happens; without
+    `--ta-week` the same expansion is done with the train numbers read as text.
+  - his checks compare each row only with the one just before it on the same line, so a long occupation that
+    contains two later short ones can go unseen. `btp.tools.check` (and the pipeline's own scoring) compares every
+    pair.
+
 ## What not to do
 
 - Relax the boundary pin to a ± window: the two segments would disagree about the same train and the stitched
   table would be inconsistent.
 - Read a solve that found nothing within its time limit (status UNKNOWN) as "impossible".
 
-## Added with the modular cuts and schemes (not yet checked on the real data)
+## The decomposition comparison (not yet run on the real data)
 
-- **Single pass is experimental.** It has been run on the synthetic corridor only (every cut x scheme combination is
-  feasible there, some after merging). A train running against the sweep is pinned downstream before the segment with
-  its origin is solved; the segment may then be infeasible and is merged with up to `max_merge_back` (default 6)
-  earlier segments. On the real data a merged segment can have several hundred trains: the number of merges and of
-  infeasible segments is the first thing to read from the run.
-- **Segment size.** The distinct trains that touch a segment (both directions together) are a median 141 and up to
-  about 390 on this corridor whatever the cut, because the busiest stations carry that many; `python -m
-  btp.tools.cut_report` prints it for any cut. This is why `first_feasible` mode exists.
-- **`first_feasible`** gives a valid but rough timetable (trains may wait unnecessarily); compare feasibility, runtime
-  and the number of segments solved, not the total journey time.
-- **Priority groups** can find no room for a later group (the start window of +/- 600 s is a hard constraint and the
-  earlier groups are obstacles); `max_merge_back` re-solves that group together with the previous one.
-- **Budgets, weights and delta are choices**, not data: the metric cuts take `n_segments` or `budget`; M3 takes `delta`
-  (the clearance time, 60 s by default; 30 to 120 s moved the cuts by a median of 2 to 10 stations without changing the
-  segment sizes much).
-- **Tests.** Checked after the merge into this folder (2026-10-26, Python 3.14, OR-Tools 9.15): `python -m pytest -q`
-  gives 80 passed, including the one-model cases of `test_model.py` that failed on the partner's machine, and
-  `python -m btp.tools.smoke` gives 0 problems on all 14 variants. With another OR-Tools version the recorded one-model
+The 14 variants of suite `meeting` (docs/DECOMPOSITION_STRATEGIES.md) are ready; only their cuts have been previewed
+on the real data (counts). What to watch when they run:
+
+- **Single pass is experimental.** A train running against the sweep is pinned downstream before the segment with
+  its origin is solved; the segment may then be infeasible and is merged with up to 6 earlier segments. The number of
+  merges and of infeasible segments in each `metrics.json` is the first thing to read.
+- **Segment size.** The distinct trains touching a segment are a median 141 (current cut) to 176 (metric cuts at
+  threshold 7) and up to about 392 whatever the cut: the busiest station alone carries that many. The basic division
+  has a median of 230 and a maximum of 422; priority groups have about 400 trains over the whole corridor each, so
+  their `timed` variants may stop on the time limit (UNKNOWN, recorded as a failure).
+- **`first_feasible`** gives a valid but rough timetable (trains may wait); compare feasibility, runtime and the
+  number of segments solved, not the total journey time against `timed`.
+- **Priority groups** can find no room for a later group (the start window of +/- 600 s is a hard constraint);
+  `max_merge_back` re-solves it together with the previous group.
+- **Thresholds and weights are choices**, not data: threshold 7, weights (1, 2, 3), delta 60 s. `cut_report` previews
+  any value in seconds.
+- **Running days.** 44 % of the corridor's trains run one day a week. The model and the checks handle frequencies
+  exactly; the cuts count a train once unless `day_weighted = true` (`m1_daily_first` in suite `extras`).
+- **Tests.** 2026-10-26 (Python 3.14, OR-Tools 9.15): `python -m pytest -q` gives all passed, and
+  `python -m btp.tools.smoke` 0 problems on all 18 variants. With another OR-Tools version the recorded one-model
   timetables can differ by equally good optima (same objective).

@@ -1,17 +1,19 @@
 """Run the TA's overlap checks (reference/block_overlap.py, used unchanged) on one of our timetables. Counts only.
 
 The TA's file calls its own functions with laptop paths when it is imported, so it cannot be imported or run as it
-stands: its functions overlap() and station_overlap() are taken out of the file with ast and run as written. Around
-them this tool does what the TA's script does by hand:
-  1. our table (one row per node) -> the layout his code reads: one row per station with the previous block and line,
-     the station and line, the next block and line, Entry_Time, Exit_Time and Block_Exit_Time (the next station's entry);
-  2. the same week expansion as his day_to_week (a copy per running day of Train_Master MAVDAYSOFSRVC with times +
-     86400 * day, and a '_Week_Up' copy +604800), written without the row-by-row DataFrame append (hours -> seconds).
-His checks compare each row only with the row just before it, so a long stay that contains two later short ones can slip
-through; the same two checks with a running maximum are reported next to his.
+stands: its functions are taken out of the file with ast and run as written. Around them this tool does what the TA's
+script does by hand:
+  1. our table (one row per node) -> MIP_Output_BTP.xlsx, the layout his day_to_week reads: one row per station visit
+     with exactly his ten columns (Train, Prev_Block, Prev_Block_Line, Station, Station_Line, Next_Block,
+     Next_Block_Line, Entry_Time, Exit_Time, Block_Exit_Time = the next station's entry), his script's input;
+  2. the week expansion -> MIP_Output_modified.xlsx: a copy per running day of Train_Master MAVDAYSOFSRVC with times
+     + 86400 * day, and a '_Week_Up' copy + 604800. By default a vectorised copy of his day_to_week (identical output,
+     tests/test_tools.py checks it against his); --ta-week runs his own, which appends row by row (hours on the corridor);
+  3. his overlap() (blocks) and station_overlap(), whose printed conflict rows are counted.
+His checks compare each row only with the row just before it; btp.tools.check does the complete overlap check.
 
-Usage: python -m btp.tools.ta_validate --input solution.csv [--validator reference/block_overlap.py]
-The expanded table and his full listings go to output/reports/ (data-derived: gitignored); only counts are printed.
+Usage: python -m btp.tools.ta_validate --input solution.csv [--ta-week] [--validator reference/block_overlap.py]
+The two workbooks and his listings go to output/reports/ (data-derived: gitignored); only counts are printed.
 """
 import argparse
 import ast
@@ -28,6 +30,9 @@ from btp.tools import common
 
 COLUMNS = ["Train", "Prev_Block", "Prev_Block_Line", "Station", "Station_Line", "Next_Block", "Next_Block_Line",
            "Entry_Time", "Exit_Time", "Block_Exit_Time"]
+OURS_FILE, WEEK_FILE = "MIP_Output_BTP.xlsx", "MIP_Output_modified.xlsx"     # his overlap() reads WEEK_FILE
+TA_FILE = os.path.join(config.PROJECT_DIR, "reference", "block_overlap.py")
+WIDE = ("display.width", 400, "display.max_rows", None, "display.max_columns", None)   # his listings printed whole
 
 
 def to_ta_format(ours):
@@ -46,10 +51,10 @@ def to_ta_format(ours):
 
 
 def expand_week(table, master):
-    """The TA's day_to_week, vectorised. Returns (expanded table, number of trains not found in Train_Master)."""
+    """His day_to_week, vectorised. Returns (expanded table, number of trains not found in Train_Master)."""
     flags = master.drop_duplicates("MAVTRAINNUMBER").set_index("MAVTRAINNUMBER")["MAVDAYSOFSRVC"].str.split(",")
     number = table["Train"].str.split("_").str[0]
-    days = pd.DataFrame([(t, d) for t, f in flags.items() for d in range(7) if len(f) == 7 and f[d].strip() == "1"],
+    days = pd.DataFrame([(t, d) for t, f in flags.items() for d in range(7) if len(f) >= 7 and f[d] == "1"],
                         columns=["number", "day"])
     t = table.assign(number=number).merge(days, on="number", how="inner")
     pieces = []
@@ -65,80 +70,78 @@ def expand_week(table, master):
 
 
 def load_ta_functions(path):
-    """sort_block / overlap / station_overlap exactly as written in the TA's file, without its top-level calls."""
+    """Every function of the TA's file exactly as written, without its top-level calls."""
     with open(path, encoding="utf-8") as fh:
         tree = ast.parse(fh.read())
-    wanted = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("sort_block", "overlap", "station_overlap")]
+    functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
     namespace = {"pd": pd}
-    exec(compile(ast.Module(body=wanted, type_ignores=[]), path, "exec"), namespace)
+    exec(compile(ast.Module(body=functions, type_ignores=[]), path, "exec"), namespace)
     return namespace
 
 
-def run_captured(fn):
+def run_captured(fn, *args):
     """Call one of the TA's functions, capture what it prints: (text, number of conflict rows)."""
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer):
-        fn()
+        fn(*args)
     text = buffer.getvalue()
     return text, 0 if "Empty DataFrame" in text else sum(1 for line in text.splitlines() if re.match(r"^\s*\d+\s", line))
 
 
-def running_max_counts(week):
-    """The same two checks, each row compared with the latest end among all earlier rows of its group."""
-    b = week.dropna(subset=["Next_Block"]).copy()
-    b["key"] = b["Next_Block"].map(lambda x: "-".join(sorted(str(x).split("-"))))
-    b = b.sort_values(["key", "Next_Block_Line", "Exit_Time", "Block_Exit_Time"])
-    b["prev_end"] = b.groupby(["key", "Next_Block_Line"])["Block_Exit_Time"].transform(lambda s: s.cummax().shift(1))
-    s = week.sort_values(["Station", "Station_Line", "Entry_Time", "Exit_Time"]).copy()
-    s["prev_end"] = s.groupby(["Station", "Station_Line"])["Exit_Time"].transform(lambda x: x.cummax().shift(1))
-    return int((b["Exit_Time"] < b["prev_end"]).sum()), int((s["Entry_Time"] < s["prev_end"]).sum())
-
-
-def validate(table, master, validator, workdir):
-    """Counts of the TA's checks on `table` (a solution table); the files go to workdir."""
-    ours = to_ta_format(table)
-    week, skipped = expand_week(ours, master)
+def validate(table, master, workdir, validator=TA_FILE, ta_week=False):
+    """Counts of the TA's checks on `table` (a solution table; master = Train_Master as btp reads it, train numbers as
+    text). Our workbook, the week workbook and his listings go to workdir."""
+    ours = to_ta_format(table.astype({"Train": str, "Node": str}))
+    workdir = os.path.abspath(workdir)
     os.makedirs(workdir, exist_ok=True)
-    week.to_excel(os.path.join(workdir, "MIP_Output_modified.xlsx"))
-    namespace = load_ta_functions(validator)
-    pd.set_option("display.width", 400)
-    pd.set_option("display.max_rows", None)
-    pd.set_option("display.max_columns", None)
+    ours.to_excel(os.path.join(workdir, OURS_FILE), index=False)
+    ta = load_ta_functions(validator)
     here = os.getcwd()
-    os.chdir(workdir)               # his functions read "MIP_Output_modified.xlsx" from the current folder
+    os.chdir(workdir)               # his functions read and write their workbooks in the current folder
     try:
-        text_b, n_block = run_captured(namespace["overlap"])
-        text_s, n_station = run_captured(namespace["station_overlap"])
+        with pd.option_context(*WIDE):
+            if ta_week:             # a UTF-8 copy: his plain read_csv fails on undecodable bytes
+                master.to_csv("Train_Master_utf8.csv", index=False)
+                text_w, _ = run_captured(ta["day_to_week"], "Train_Master_utf8.csv", OURS_FILE)
+                week = pd.read_excel(WEEK_FILE, index_col=0)
+                skipped = len({line.split()[1] for line in text_w.splitlines() if line.startswith("Skipping ")})
+            else:
+                week, skipped = expand_week(ours, master)
+                week.to_excel(WEEK_FILE)
+            text_b, n_block = run_captured(ta["overlap"])
+            text_s, n_station = run_captured(ta["station_overlap"])
     finally:
         os.chdir(here)
     with open(os.path.join(workdir, "ta_overlap_output.txt"), "w") as fh:
         fh.write("=== overlap() (blocks) ===\n" + text_b + "\n=== station_overlap() ===\n" + text_s)
-    running_block, running_station = running_max_counts(week)
     return {"station_rows": len(ours), "trains": ours["Train"].nunique(), "week_rows": len(week),
-            "not_in_master": skipped, "ta_block_overlaps": n_block, "ta_station_overlaps": n_station,
-            "running_max_block_overlaps": running_block, "running_max_station_overlaps": running_station}
+            "not_in_master": skipped, "ta_block_overlaps": n_block, "ta_station_overlaps": n_station}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--input", default=None, help="solution.csv (default: the newest results/directional*/...)")
-    parser.add_argument("--validator", default=os.path.join(config.PROJECT_DIR, "reference", "block_overlap.py"))
+    parser.add_argument("--validator", default=TA_FILE)
+    parser.add_argument("--ta-week", action="store_true", help="expand the week with the TA's own day_to_week (slow)")
     parser.add_argument("--data", default=None)
     args = parser.parse_args(argv)
     path = args.input or common.latest_solution()
     table = common.ours(path)[0]
     run_name = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(path)))) or "run"
     workdir = config.guard_not_data_dir(os.path.join(config.REPORTS_DIR, f"ta_validation_{run_name}_{time.strftime('%Y%m%d_%H%M%S')}"))
-    counts = validate(table, common.master(args.data), args.validator, workdir)
+    counts = validate(table, common.master(args.data), workdir, args.validator, args.ta_week)
     print(f"timetable: {path}")
     print(f"  station rows in the TA's layout {counts['station_rows']:,} ({counts['trains']:,} runs); week-expanded rows "
           f"{counts['week_rows']:,}; trains not in Train_Master: {counts['not_in_master']}")
     print(f"  TA block check   : {counts['ta_block_overlaps']:,} overlapping rows")
     print(f"  TA station check : {counts['ta_station_overlaps']:,} overlapping rows")
-    print(f"  with a running maximum: blocks {counts['running_max_block_overlaps']:,} | stations "
-          f"{counts['running_max_station_overlaps']:,}")
-    print("  (rows of the week-expanded table, so one conflict can appear several times; listings are in the reports "
-          "folder, not printed)")
+    print(f"  (rows of the week-expanded table, so one conflict can appear several times; {OURS_FILE}, the week "
+          "table and his listings are in the reports folder, not printed)")
+    if counts["week_rows"] == 0 and counts["station_rows"]:
+        print("  WARNING: the week table is empty, so the checks above saw nothing. His day_to_week matches a train by "
+              "comparing Train_Master's train column with text; when every number in that column is numeric, pandas "
+              "reads it as numbers and no train matches. Run without --ta-week (the same expansion, train numbers "
+              "read as text).")
     return counts
 
 

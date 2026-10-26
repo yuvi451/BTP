@@ -1,8 +1,9 @@
 """Template for a new scheme: copy to btp/decomposition/schemes/<name>.py.
 
 A scheme decides in which order the segments are solved, which trains each solve schedules, what is pinned or held
-fixed between solves, and how a failed solve is recovered. Start from two_pass.py or single_pass.py (they reuse
-btp.approaches.directional.Directional, which holds the building blocks: solve_a / solve_b / _segment / StateStore).
+fixed between solves, and how a failed solve is recovered. Start from btp.approaches.directional.Directional (both
+two_pass.py and single_pass.py are a call to it), which holds the building blocks: solve_a / solve_b / _segment /
+StateStore.
 """
 from btp.approaches import Solution                    # noqa: F401  (what run() returns)
 

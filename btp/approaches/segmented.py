@@ -15,13 +15,11 @@ import logging
 
 import numpy as np
 
-from btp.approaches import Solution  # noqa: F401  (what the scheme returns)
 from btp.decomposition import cuts, schemes
 from btp.decomposition.assignment import build_assignment, extend_segments
 from btp.decomposition.cuts.context import CutContext
+from btp.pipeline.metrics import wtt_journeys
 from btp.pipeline.modes import apply_mode
-from btp.problem.rules import train_number
-from btp.problem.timetable import journeys
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +58,7 @@ def solve(instance, params):
         cut=params["cut"], cut_params=cut_params, scheme=params["scheme"], mode=params["mode"],
         time_limit_s=settings.time_limit, segments=len(segments), distinct_trains_max=int(max(per_segment)),
         distinct_trains_median=float(np.median(per_segment)),
-        segments_over_140_trains=int(sum(t > HARD_TRAINS for t in per_segment)),
+        **{f"segments_over_{HARD_TRAINS}_trains": int(sum(t > HARD_TRAINS for t in per_segment))},
         direction=_direction_bias(solution.timetable, ctx, instance.data.schedule))
     return solution
 
@@ -68,17 +66,9 @@ def solve(instance, params):
 def _direction_bias(table, ctx, schedule):
     """Mean of (our journey - the railway's booked journey) per direction of travel along the trunk: a large gap
     between the two means one direction is served worse than the other."""
-    ordered = table.drop_duplicates(["Train", "Node"]).sort_values(["Train", "Entry_Time", "Exit_Time"], kind="stable")
-    stations = ordered[~ordered["Node"].astype(str).str.contains("-")]
-    ends = stations.groupby("Train", sort=False)["Node"].agg(["first", "last"])
-    booked = schedule.drop_duplicates(["MAVTRAINNUMBER", "MAVSTTNCODE"]).set_index(
-        ["MAVTRAINNUMBER", "MAVSTTNCODE"])["MANWTTARVL"]
-    ours = journeys(table)
     gap = {True: [], False: []}
-    for train, (first, last) in ends.iterrows():
-        n = train_number(train)
-        if first in ctx.position and last in ctx.position and (n, first) in booked.index and (n, last) in booked.index:
-            gap[ctx.position[last] >= ctx.position[first]].append(
-                ours[train] - float(booked[(n, last)] - booked[(n, first)]))
+    for first, last, ours, wtt in wtt_journeys(table, schedule).values():
+        if first in ctx.position and last in ctx.position:
+            gap[ctx.position[last] >= ctx.position[first]].append(ours - wtt)
     return {name: {"trains": len(v), "mean_minus_wtt_s": round(float(np.mean(v)), 1) if v else None}
             for name, v in (("forward", gap[True]), ("backward", gap[False]))}

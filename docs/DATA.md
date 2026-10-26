@@ -16,7 +16,7 @@ writes into the data folder (`btp.config.guard_not_data_dir`).
 
 ## How the files behave (aggregates only)
 
-Measured on the all-India version of these files (below); `python -m btp.tools.validate_data` measures any data
+Measured on the all-India version of these files (since deleted, 26 Oct); `python -m btp.tools.validate_data` measures any data
 folder.
 
 - Times are cumulative seconds from the start day (`MANWTTDAYOFRUN = MANWTTARVL // 86400 + 1` in every row).
@@ -52,15 +52,8 @@ The HWH–CSMT **corridor extract**, the data `experiments/segments_251.csv` was
 column, no `MACRECVSENDFLAG`). The folder also holds `Train_Schedule.csv` (374,935 rows), which the code does
 not read.
 
-## Kept alongside (inside `data/` and `archive/`, both gitignored)
+## Kept alongside (in `archive/`, gitignored)
 
-- `data/all_india_18oct/`: the **all-India** version of the six files (751,704 schedule rows,
-  10,005 trains, 9,012 stations; `Line_Connections_4.csv` with 97,922 rows and 7 columns). To run on it, point
-  `BTP_DATA_DIR` at it (`$PWD/data/all_india_18oct`) or give an instance `data = "<folder>"` in `experiments/config.toml`. On it, the corridor
-  of `experiments/segments_251.csv` has 1,556 trains touching it, of which 937 pass the filter. Two differences
-  from the extract matter: KPNA-NIA and NIA-KPNA have two parents each there (AKT-NIA / IBH4-NIA, NIA-AKT /
-  NIA-IBH4; the IBH4 ones are not in Blocksctn), one each in the extract; and per-block train counts differ
-  slightly (e.g. R-SRWN 157 against 166).
 - `archive/results_before_21oct/`: timetables made with earlier versions of the code, kept out of
   `results/` so that `python -m btp.compare` only ranks runs of the current code.
 

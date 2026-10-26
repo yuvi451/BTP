@@ -4,9 +4,11 @@ Built once per run from an instance (CutContext.from_instance). Everything is de
 rows and the six input tables, through the same rules as the model (btp.problem.rules), so a cut and the solve see the
 same corridor.
 
-Congestion tables (docs/DECOMPOSITION_STRATEGIES.md):
+Congestion tables (docs/DECOMPOSITION_STRATEGIES.md); d = running days a week of a train:
   trains_per_line   distinct trains at a station / on a block, divided by the lines that exist there
-                    (optionally day-weighted: a train counts d/7, d = running days a week)
+                    (day_weighted: a train counts d/7)
+  type_weights      per station: sum over trains of the weight of the visit (passing / stopping / starting or ending
+                    there), divided by the lines (day_weighted: each weight times d/7)
   occupation        per station: sum over trains of (d/7) * (required halt + delta) seconds, divided by
                     (lines * 86400): the share of a day the lines are occupied, UIC-406 style
 Lines that exist = the line numbers of Station_Line / Blocksctn_Line, the 1..N of the (parent) block and every line
@@ -21,7 +23,7 @@ import pandas as pd
 
 from btp.decomposition.analysis import network_tables
 from btp.decomposition.segments import build_graph, find_trunk, station_trains_from_table
-from btp.problem.rules import canonical, connection_tables, running_days, super_blocks
+from btp.problem.rules import canonical, connection_tables, required_halts, running_days, super_blocks
 
 DAY = 86400
 
@@ -102,14 +104,17 @@ class CutContext:
         return self.cache["days"]
 
     def visits(self):
-        """One row per (train, station): required halt (the model's rule) and running days."""
+        """One row per (train, station): required halt (the model's rule), running days, and the kind of visit:
+        'terminal' at the first or last station of the train's whole route, else 'stop' (required halt > 0) or 'pass'."""
         if "visits" not in self.cache:
             v = self.schedule.drop_duplicates(["MAVTRAINNUMBER", "MAVSTTNCODE"]).copy()
-            stop = v["MANCSTPGTIME"].fillna(0).to_numpy(float)
-            v["halt"] = np.maximum.reduce([stop, 300.0 * (v["MACRVSLSTTN"] == "Y"), 600.0 * (v["MACCREWCHNG"] == "Y"),
-                                           1200.0 * (v["MACLOCOCHANGE"] == "Y")])
+            v["halt"] = required_halts(v)
             days = self.days()
             v["d"] = v["MAVTRAINNUMBER"].map(lambda t: days.get(int(t), 0))
+            route = self.data.schedule.groupby("MAVTRAINNUMBER")["MAVSTTNCODE"]
+            ends = set(zip(route.first().index, route.first())) | set(zip(route.last().index, route.last()))
+            terminal = [(t, s) in ends for t, s in zip(v["MAVTRAINNUMBER"], v["MAVSTTNCODE"])]
+            v["kind"] = np.where(terminal, "terminal", np.where(v["halt"] > 0, "stop", "pass"))
             self.cache["visits"] = v
         return self.cache["visits"]
 
@@ -141,20 +146,20 @@ class CutContext:
         return self.cache["block_lines"]
 
     # ------------------------------------------------------------------ congestion tables
-    def station_metric(self, kind="trains_per_line", day_weighted=False, delta=60):
-        """Series station -> congestion (see the module docstring)."""
+    def station_metric(self, kind="trains_per_line", day_weighted=False, delta=60, weights=(1, 2, 3)):
+        """Series station -> congestion (see the module docstring); weights = (pass, stop, terminal)."""
         v = self.visits()
         lines = self.station_line_counts()
-        g = v.groupby("MAVSTTNCODE")
-        if kind == "trains_per_line":
-            load = g["d"].sum() / 7.0 if day_weighted else g["MAVTRAINNUMBER"].nunique()
-            capacity = pd.Series({s: lines.get(s, 1) for s in load.index})
-            return load / capacity
-        if kind == "occupation":
-            load = ((v["d"] / 7.0) * (v["halt"] + float(delta))).groupby(v["MAVSTTNCODE"]).sum()
-            capacity = pd.Series({s: lines.get(s, 1) for s in load.index}) * float(DAY)
-            return load / capacity
-        raise ValueError(f"unknown station metric '{kind}' (trains_per_line, occupation)")
+        share = v["d"] / 7.0 if day_weighted else 1.0
+        if kind in ("trains_per_line", "type_weights"):         # v has one row per (train, station)
+            w = (pd.Series(1.0, index=v.index) if kind == "trains_per_line"
+                 else v["kind"].map(dict(zip(("pass", "stop", "terminal"), weights))).astype(float))
+            load = (w * share).groupby(v["MAVSTTNCODE"]).sum()
+        elif kind == "occupation":
+            load = ((v["d"] / 7.0) * (v["halt"] + float(delta))).groupby(v["MAVSTTNCODE"]).sum() / DAY
+        else:
+            raise ValueError(f"unknown station metric '{kind}' (trains_per_line, type_weights, occupation)")
+        return load / pd.Series({s: lines.get(s, 1) for s in load.index})
 
     def block_metric(self, day_weighted=False):
         """Series canonical block -> trains per line."""

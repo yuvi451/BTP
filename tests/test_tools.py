@@ -7,7 +7,8 @@ import pandas as pd
 import pytest
 
 from btp import config
-from btp.tools import check, compare_with_railway, export_original_format, validate_data
+from btp.problem.data import read_master
+from btp.tools import check, compare_with_railway, export_original_format, ta_validate, validate_data
 from conftest import EXPECTED, TINY_DATA, expect
 
 DIRECTIONAL = os.path.join(EXPECTED, "directional.csv")
@@ -34,8 +35,9 @@ def saved(reports, prefix):
 def test_check(tmp_path, capsys, label, src):
     path = tmp_path / os.path.basename(src)                 # the tool writes its row CSV beside the input
     path.write_text(open(src).read())
-    s, r = check.main(["--input", str(path), "--window", "--data", TINY_DATA])
+    s, r, ta = check.main(["--input", str(path), "--window", "--data", TINY_DATA])
     assert s["structural_problems"] == s["weekly"]["overlaps"] == r["violations"] == 0
+    assert ta["ta_block_overlaps"] == ta["ta_station_overlaps"] == 0 and ta["week_rows"] > 0
     expect(f"tool_check_{label}.txt", printed(capsys))
 
 
@@ -44,8 +46,8 @@ def test_check_reports_violations(tmp_path, capsys):
     bad["Line_Assigned"] = 1                    # every train on line 1: trains on top of each other
     path = tmp_path / "bad.csv"
     bad.to_csv(path, index=False)
-    s, _ = check.main(["--input", str(path), "--data", TINY_DATA])
-    assert s["weekly"]["overlaps"] > 0
+    s, _, ta = check.main(["--input", str(path), "--data", TINY_DATA])
+    assert s["weekly"]["overlaps"] > 0 and ta["ta_block_overlaps"] > 0
     assert (tmp_path / "check_bad_violations.csv").exists()
 
 
@@ -68,3 +70,53 @@ def test_validate_data(capsys, reports):
     for suffix in ("", "HWH-CSMT_"):
         issues = pd.read_csv(glob.glob(str(reports / f"data_validation_{suffix}2*_issues.csv"))[0])
         expect(f"tool_validate_data_{suffix}issues.csv", issues)
+
+
+TA_FILE = ta_validate.TA_FILE
+TA_SHA256 = "f737db78da7749b1ff148e4dde8490d35ea9604bb8aca21db9e84ad0acde6d2c"
+MASTER = read_master(os.path.join(TINY_DATA, "Train_Master.csv"))
+
+
+def test_ta_file_is_unchanged():
+    import hashlib
+    assert hashlib.sha256(open(TA_FILE, "rb").read()).hexdigest() == TA_SHA256, "reference/block_overlap.py changed"
+
+
+@pytest.mark.parametrize("src", [DIRECTIONAL, MONOLITHIC])
+def test_ta_validate(tmp_path, src):
+    """Our timetables in his layout, his week expansion and his two checks: no overlap; our expansion is his."""
+    table = pd.read_csv(src).astype({"Train": str, "Node": str})
+    ours = ta_validate.validate(table, MASTER, str(tmp_path / "ours"))
+    his = ta_validate.validate(table, MASTER, str(tmp_path / "his"), ta_week=True)
+    assert ours == his and ours["week_rows"] > 0 and ours["ta_block_overlaps"] == ours["ta_station_overlaps"] == 0
+    assert list(pd.read_excel(tmp_path / "ours" / ta_validate.OURS_FILE).columns) == ta_validate.COLUMNS
+    pd.testing.assert_frame_equal(pd.read_excel(tmp_path / "ours" / ta_validate.WEEK_FILE, index_col=0),
+                                  pd.read_excel(tmp_path / "his" / ta_validate.WEEK_FILE, index_col=0), check_dtype=False)
+
+
+def test_ta_validate_finds_overlaps(tmp_path):
+    bad = pd.read_csv(MONOLITHIC).astype({"Train": str, "Node": str})
+    bad["Line_Assigned"] = 1                    # every train on line 1: trains on top of each other
+    counts = ta_validate.validate(bad, MASTER, str(tmp_path))
+    assert counts["ta_block_overlaps"] > 0 and counts["ta_station_overlaps"] > 0
+
+
+def test_ta_validate_command(capsys, reports):
+    counts = ta_validate.main(["--input", DIRECTIONAL, "--data", TINY_DATA])
+    assert counts["ta_block_overlaps"] == counts["ta_station_overlaps"] == 0
+    assert "WARNING" not in capsys.readouterr().out
+    assert glob.glob(str(reports / "ta_validation_*" / ta_validate.OURS_FILE))
+
+
+def test_cut_report(capsys, tmp_path, monkeypatch):
+    """Every segmented variant of the meeting suite previews on the synthetic corridor; the worked example of
+    docs/DECOMPOSITION_STRATEGIES.md (M3, threshold 2.5) gives its four segments."""
+    from btp.tools import cut_report
+    monkeypatch.setattr(config, "DECOMPOSITION_DIR", str(tmp_path))
+    cut_report.main(["--instance", "tiny_corridor", "--suite", "meeting", "--cut", "metric_m3", "--param", "threshold=2.5"])
+    out = capsys.readouterr().out
+    assert "trains by running days a week" in out and "visits: pass" in out
+    assert "metric_m3: 4 segments" in out and out.count("segments;") == 13       # 12 segmented variants + --cut
+    example = pd.read_csv(tmp_path / "metric_m3__tiny_corridor.csv")
+    assert example.groupby("segment_index")["station"].apply(list).tolist() == [
+        ["CSMT", "F", "E"], ["E", "D"], ["D", "C"], ["C", "B", "HWH"]]

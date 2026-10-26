@@ -57,7 +57,8 @@ RAW DATA (the CSVs in data/)                       btp/problem/data.py reads the
         │ ◄──────────────────────────────────────────────────────────────────┘
         ├─ pass A (segments 0→250), then pass B (250→0)
         ▼
-   merge_last_wins()  →  one table  →  btp/pipeline/metrics.py: independent checks, objective  →  results/
+   merge_last_wins()  →  one table  →  btp/pipeline/metrics.py: independent checks, the TA's block_overlap checks,
+                                        objective  →  results/
 ```
 
 One solve, `btp.problem.solver.solve_slice()`: `select_trains()` (filtering.py) → `prepare()`
@@ -99,9 +100,7 @@ solver.parameters.relative_gap_limit = settings.relative_gap           # 0.03
 
 **How the previous answer comes in** (`TimetableModel.pin_boundary` fixes values before solving).
 ```python
-self.model.Add(self.entry[name][station] == decided[station])
-if pin_exit:                     # False for the directional method: this segment decides the exit
-    self.model.Add(self.exit[name][station] == pinned["Exit_Timings"][name][station])
+self.model.Add(self.entry[name][station] == decided[station])     # the exit is left to this segment
 self.model.Add(self.line[name][station] == int(pinned["Line_Assigned"][name][station]))
 ```
 In pass B, pass A's trains are fixed completely: entry, exit and line at every node (`hold_fixed`); so are the
@@ -138,10 +137,12 @@ time (UNKNOWN), do not merge (the model would only get bigger): allow more time.
 ## Other decompositions
 
 The steps above are the method in use (`directional`; in `segmented` terms, cut `current` with scheme
-`two_pass`). `segmented` swaps the cut (where the boundaries go: `btp/decomposition/cuts/`) and the scheme (how the
-segments are solved: `two_pass`, or `single_pass` with both directions in one sweep) and picks a mode (`timed` or
-`first_feasible`); the model, pins, recovery and checks stay the same. `priority_groups` cuts by train instead of by
-place. Formulas: `docs/DECOMPOSITION_STRATEGIES.md`; how to add one: `docs/ADDING_A_CUT_OR_SCHEME.md`.
+`two_pass`). `segmented` swaps the cut (where the boundaries go: basic division, current, congestion on stations or
+block lines, train weights, junctions; `btp/decomposition/cuts/`) and the scheme (`two_pass`, or `single_pass` with
+both directions in one sweep) and picks a run type (`first_feasible` or `timed`); the model, pins, recovery and
+checks stay the same. `priority_groups` cuts by train instead of by place. The comparison of the 26 Oct meeting is
+suite `meeting` (`python -m btp.run --suite meeting --instance …`). Formulas, an example and the edge cases:
+`docs/DECOMPOSITION_STRATEGIES.md`; how to add one: `docs/ADDING_A_CUT_OR_SCHEME.md`.
 
 ## The three-move core
 

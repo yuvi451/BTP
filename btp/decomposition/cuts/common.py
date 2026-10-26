@@ -89,13 +89,20 @@ def segments_from_cuts(ctx, cuts):
 
 
 def metric_cuts(ctx, load, cost, params):
-    """Cut positions from a load along the trunk under the params of a metric cut: n_segments or budget, and the
-    rule ('greedy' balances the loads, 'valley' cuts where the cost is low within slack x the balanced budget)."""
+    """Cut positions from a load along the trunk under the params of a metric cut.
+
+    threshold   a segment is closed before the station that would take its load above threshold x the median load
+                of one trunk station (a multiple of the median, so one value means the same for every metric)
+    n_segments  instead of threshold (when > 0): the smallest budget that needs at most this many segments
+    rule        'greedy' (close at the threshold) or 'valley' (the same number of segments, boundaries moved to the
+                quietest stations, each segment's load at most slack x the threshold)"""
     n = len(load)
-    if params.get("budget"):
-        return clean(greedy_cuts(load, float(params["budget"])), n)
-    k = max(1, min(int(params["n_segments"]), n - 1))
-    base = min_budget(load, k)
+    if params.get("n_segments"):
+        k = max(1, min(int(params["n_segments"]), n - 1))
+        base = min_budget(load, k)
+    else:
+        base = float(params["threshold"]) * float(np.median(load[load > 0]))
+        k = len(greedy_cuts(load, base)) + 1
     greedy = clean(greedy_cuts(load, base), n)
     if params.get("rule", "greedy") == "greedy" or k < 2:
         return greedy

@@ -5,6 +5,7 @@ blocks later in the next segment. Per train, keep at each node only the lines th
 allowed (line, line) pairs over its whole route in the range (reachable from the start AND completable to the
 end); the pair rules are the model's own, including its un-flipped last-station fallback.
 """
+from btp.decomposition.assignment import route_blocks
 from btp.problem.rules import allowed_pairs, connection_tables, super_blocks
 
 
@@ -20,7 +21,7 @@ def build_line_domains(schedule, stations, connections):
     for number, g in rows.groupby("MAVTRAINNUMBER", sort=False):
         stats["trains"] += 1
         sts = g["MAVSTTNCODE"].tolist()
-        bls = list(g["MAVBLCKSCTN"].unique()[:-1])
+        bls = route_blocks(g)
         if len(bls) != len(sts) - 1:
             stats["skipped_no_rule"] += 1
             continue

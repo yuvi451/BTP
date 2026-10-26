@@ -1,19 +1,23 @@
 """Score a solution independently of the approach that produced it.
 
 Everything here is recomputed from the returned table and the raw data: the objective (total journey time), the
-coverage of the instance's trains, and every feasibility rule (btp.problem.checks). From the approach's own report
-only `best_bound` is used, and only to show a gap when the approach says it solved the instance as one model.
+coverage of the instance's trains, every feasibility rule (btp.problem.checks), and the TA's two overlap checks
+(reference/block_overlap.py, unchanged, through btp.tools.ta_validate). From the approach's own report only
+`best_bound` is used, and only to show a gap when the approach says it solved the instance as one model.
 """
+import tempfile
+
 from btp.problem.checks import RuleTables, check_rules, check_structure, origins
 from btp.problem.filtering import select_trains
 from btp.problem.rules import running_days, train_number
 from btp.problem.solver import model_runs
 from btp.problem.timetable import COLUMNS, journeys
+from btp.tools import ta_validate
 
 #Counts that make a timetable infeasible (each is 0 in a valid timetable).
 VIOLATION_KEYS = ("disagreeing_duplicates", "pattern_breaks", "continuity_breaks", "negative_durations", "overlaps",
                   "point_conflicts", "window_violations", "dwell", "running", "connection", "missing_nodes",
-                  "extra_nodes")
+                  "extra_nodes", "ta_block_overlaps", "ta_station_overlaps", "ta_runs_unchecked")
 
 
 def expected_routes(instance):
@@ -52,8 +56,8 @@ def validate_table(table):
         raise ValueError(f"{bad} solution rows have no entry time, exit time or line")
 
 
-def evaluate(instance, table, info=None):
-    """Metrics dict for one solution of one instance."""
+def evaluate(instance, table, info=None, workdir=None):
+    """Metrics dict for one solution of one instance. The TA's workbooks are kept in workdir if one is given."""
     data = instance.data
     routes = expected_routes(instance)
     expected = set(routes)
@@ -66,6 +70,10 @@ def evaluate(instance, table, info=None):
     counts.update(overlaps=int(structure["weekly"]["overlaps"]), point_conflicts=int(structure["weekly"]["point_conflicts"]),
                   dwell=int(rules["dwell"]), running=int(rules["running"]), connection=int(rules["connection"]))
     counts["missing_nodes"], counts["extra_nodes"] = node_coverage(table, routes)
+    with tempfile.TemporaryDirectory() as scratch:
+        ta = ta_validate.validate(table, data.master, workdir or scratch)
+    counts.update(ta_block_overlaps=ta["ta_block_overlaps"], ta_station_overlaps=ta["ta_station_overlaps"],
+                  ta_runs_unchecked=ta["not_in_master"])      # runs his week expansion skips are checked by nobody
     m = {"objective": float(sum(journeys(table).values())),
          "trains_expected": len(expected), "trains_scheduled": len(scheduled & expected),
          "trains_missing": len(expected - scheduled), "trains_extra": len(scheduled - expected),
@@ -81,17 +89,22 @@ def evaluate(instance, table, info=None):
     return m
 
 
-def against_wtt(table, schedule):
-    """The railway's own working timetable scored like ours: per train, booked arrival at our last station minus
-    booked arrival at our first station, over the trains where both are found."""
+def wtt_journeys(table, schedule):
+    """run -> (our first station, our last station, our journey, the railway's booked journey between those two
+    stations), for the runs where the railway books both."""
     ordered = table.drop_duplicates(["Train", "Node"]).sort_values(["Train", "Entry_Time", "Exit_Time"], kind="stable")
     ends = ordered[~ordered["Node"].astype(str).str.contains("-")].groupby("Train", sort=False)["Node"].agg(["first", "last"])
     booked = schedule.drop_duplicates(["MAVTRAINNUMBER", "MAVSTTNCODE"]).set_index(["MAVTRAINNUMBER", "MAVSTTNCODE"])["MANWTTARVL"]
-    ours, wtt = 0.0, 0.0
-    jour = journeys(table)
+    jour, out = journeys(table), {}
     for train, (first, last) in ends.iterrows():
         number = train_number(train)
         if (number, first) in booked.index and (number, last) in booked.index:
-            wtt += float(booked[(number, last)] - booked[(number, first)])
-            ours += jour[train]
+            out[train] = (first, last, jour[train], float(booked[(number, last)] - booked[(number, first)]))
+    return out
+
+
+def against_wtt(table, schedule):
+    """The railway's own working timetable scored like ours, over the runs of wtt_journeys."""
+    pairs = [(ours, wtt) for _, _, ours, wtt in wtt_journeys(table, schedule).values()]
+    ours, wtt = sum(o for o, _ in pairs), sum(w for _, w in pairs)
     return {"wtt_objective": wtt, "objective_vs_wtt_pct": round(100 * (ours - wtt) / wtt, 4) if wtt else None}

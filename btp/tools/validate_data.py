@@ -724,7 +724,7 @@ def main(argv=None):
                              "data behind the documented 1,211-train run evidently did")
     parser.add_argument("--route", default=None,
                         help="check one corridor only, e.g. HWH-CSMT: its stations are traced from reference trains "
-                             "12261/12262 exactly as analyze_data.py does, and only those stations' rows are kept")
+                             "12261/12262 exactly as btp.tools.analyze does, and only those stations' rows are kept")
     parser.add_argument("--data", default=None, help="data folder (default: BTP_DATA_DIR / data/)")
     args = parser.parse_args(argv)
     LENGTH_TOL = args.length_tol

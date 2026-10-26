@@ -19,7 +19,7 @@ def ctx(tiny):
     return CutContext.from_instance(route_instance("corridor", tiny, SolverSettings(), "HWH-CSMT"))
 
 
-@pytest.mark.parametrize("name", ["current", "junctions", "metric_m1", "metric_m2", "metric_m3"])
+@pytest.mark.parametrize("name", ["current", "equal_parts", "junctions", "metric_m1", "metric_m2", "metric_m3"])
 def test_every_cut_is_valid(ctx, name):
     module, params = cuts.resolve(name)
     segments = module.cut(ctx, params)
@@ -36,11 +36,21 @@ def test_metric_cuts_respect_n_segments(ctx, name, rule):
     assert 1 <= len(segments) <= 3
 
 
-def test_segment_count_follows_the_budget(ctx):
-    """A smaller budget cannot give fewer segments."""
-    module, small = cuts.resolve("metric_m1", {"budget": 5.0})
-    _, large = cuts.resolve("metric_m1", {"budget": 500.0})
-    assert len(module.cut(ctx, small)) >= len(module.cut(ctx, large)) == 1
+@pytest.mark.parametrize("name", ["metric_m1", "metric_m2", "metric_m3"])
+def test_segment_count_follows_the_threshold(ctx, name):
+    """A lower threshold cannot give fewer segments; a threshold above the whole load gives one segment."""
+    module, _ = cuts.resolve(name)
+    counts = [len(module.cut(ctx, cuts.resolve(name, {"threshold": t})[1])) for t in (1.5, 3.0, 6.0, 1000.0)]
+    assert counts == sorted(counts, reverse=True) and counts[-1] == 1 and counts[0] > 1
+
+
+@pytest.mark.parametrize("parts", [2, 3, 4])
+def test_equal_parts(ctx, parts):
+    module, params = cuts.resolve("equal_parts", {"parts": parts})
+    segments = module.cut(ctx, params)
+    cuts.validate_segments(segments, set(ctx.position))
+    on_trunk = [len([s for s in seg if s in ctx.trunk]) for seg in segments]
+    assert len(segments) == parts and max(on_trunk) - min(on_trunk) <= 2
 
 
 def test_validate_segments_refuses_bad_cuts(ctx):
@@ -83,6 +93,20 @@ def test_congestion_tables(ctx):
     assert (m1 > 0).all() and (m3 > 0).all()
     assert (ctx.station_metric("trains_per_line", day_weighted=True) <= m1 + 1e-9).all()    # d/7 <= 1 per train
     assert (ctx.block_metric() > 0).all()
+    ones = ctx.station_metric("type_weights", weights=(1, 1, 1))
+    assert ((ones - m1).abs() < 1e-9).all()                     # every weight 1 = trains per line
+    typed = ctx.station_metric("type_weights")
+    assert (typed >= m1 - 1e-9).all() and (typed <= 3 * m1 + 1e-9).all()
+
+
+def test_visit_kinds(ctx):
+    """Terminal = first or last station of the whole route; stop = a required halt; everything else passes."""
+    v = ctx.visits()
+    route = ctx.data.schedule.groupby("MAVTRAINNUMBER")["MAVSTTNCODE"]
+    first = v["MAVSTTNCODE"].to_numpy() == route.first().reindex(v["MAVTRAINNUMBER"]).to_numpy()
+    assert (v.loc[first, "kind"] == "terminal").all()
+    assert (v.loc[v["kind"] == "stop", "halt"] > 0).all() and (v.loc[v["kind"] == "pass", "halt"] == 0).all()
+    assert set(v["kind"]) == {"pass", "stop", "terminal"}
 
 
 def test_a_new_cut_file_is_found_and_used(ctx):

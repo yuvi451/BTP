@@ -6,7 +6,7 @@ import os
 import pandas as pd
 
 COLUMNS = ["instance", "approach", "run", "status", "feasible", "objective", "gap_to_best_pct", "gap_to_bound_pct",
-           "objective_vs_wtt_pct", "violations", "trains_scheduled", "trains_expected", "runtime_s", "solves",
+           "objective_vs_wtt_pct", "violations", "ta_overlaps", "trains_scheduled", "trains_expected", "runtime_s", "solves",
            "merges", "error"]
 
 
@@ -21,7 +21,9 @@ def collect(results_dir, latest_only=True):
         rows.append({"instance": rec["instance"], "approach": rec["approach"], "run": rec["run"], "status": rec["status"],
                      "feasible": m.get("feasible"), "objective": m.get("objective"),
                      "gap_to_bound_pct": m.get("gap_to_bound_pct"), "objective_vs_wtt_pct": m.get("objective_vs_wtt_pct"),
-                     "violations": m.get("violations"), "trains_scheduled": m.get("trains_scheduled"),
+                     "violations": m.get("violations"),
+                     "ta_overlaps": (m["ta_block_overlaps"] + m["ta_station_overlaps"]) if "ta_block_overlaps" in m else None,
+                     "trains_scheduled": m.get("trains_scheduled"),
                      "trains_expected": m.get("trains_expected"), "runtime_s": rec.get("runtime_s"),
                      "solves": info.get("solves"), "merges": len(info.get("merges", [])) if "merges" in info else None,
                      "error": (rec.get("error") or "")[:120] or None})

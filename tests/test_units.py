@@ -200,3 +200,25 @@ def test_direction_uses_corridor_stations_only():
     a = build_assignment(sched, segments, extend_segments(segments), 0, 1)
     assert (a.n_forward, a.n_backward) == (1, 1)
     assert 1 in a.include_b[0] + a.include_b[1] and 2 in a.include_a[0]
+
+
+# ---------------------------------------------------------------- trains running on some weekdays only
+@pytest.mark.parametrize("clone_days,feasible", [("0,1,0,1,0,1,0", True), ("1,0,0,0,0,0,0", False)])
+def test_running_days_decide_conflicts(tiny, clone_days, feasible):
+    """A copy of a Mon/Wed/Fri train, held on exactly the same times and the same single line: the model accepts it
+    on other weekdays (Tue/Thu/Sat) and refuses it when the two share a day (Mon)."""
+    single_line = tiny.connections[(tiny.connections["MANSTTNLINENUMB"] == 1) & (tiny.connections["MANBSLINENUMB"] == 1)]
+    part = int(tiny.master.loc[tiny.master["MAVDAYSOFSRVC"] == "1,0,1,0,1,0,0", "MAVTRAINNUMBER"].iloc[0])
+    rows = corridor(tiny)
+    rows = rows[rows["MAVTRAINNUMBER"] == part]
+    alone, _ = solve_slice(rows, replace(tiny, connections=single_line), SolverSettings())
+    fixed = {k: {**v, "19999_0": v[f"{part}_0"]} for k, v in alone.items()}             # the copy on the same times
+    master = pd.concat([tiny.master, pd.DataFrame({"MAVTRAINNUMBER": ["19999"], "MAVDAYSOFSRVC": [clone_days]})])
+    data = replace(tiny, connections=single_line, master=master)
+    both = pd.concat([rows, rows.assign(MAVTRAINNUMBER=19999)])
+    if feasible:
+        result, _ = solve_slice(both, data, SolverSettings(), fixed=fixed)
+        assert check_structure(result_to_frame(result), running_days(master))["weekly"]["overlaps"] == 0
+    else:
+        with pytest.raises(NoSolution):
+            solve_slice(both, data, SolverSettings(), fixed=fixed)

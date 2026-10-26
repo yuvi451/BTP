@@ -10,29 +10,14 @@ The contract (docs/ADDING_A_CUT_OR_SCHEME.md):
 train assignment built with `ALL_FORWARD`; `params` is DEFAULTS updated from the config, plus 'tag' (state folder
 name or None). Modules whose name starts with "_" are ignored.
 """
-import importlib
-import pkgutil
+from btp import plugins
 
 
 def available():
-    return sorted(m.name for m in pkgutil.iter_modules(__path__) if not m.name.startswith("_"))
-
-
-def load(name):
-    if name not in available():
-        raise KeyError(f"no scheme module '{name}' in btp/decomposition/schemes (have: {', '.join(available())})")
-    module = importlib.import_module(f"{__name__}.{name}")
-    if not callable(getattr(module, "run", None)):
-        raise TypeError(f"btp/decomposition/schemes/{name}.py must define run(instance, params)")
-    return module
+    return plugins.available(__name__)
 
 
 def resolve(name, overrides=None):
-    """(module, params): DEFAULTS updated with `overrides` ('tag' is always allowed)."""
-    module = load(name)
-    params = dict(getattr(module, "DEFAULTS", {}))
-    unknown = set(overrides or {}) - set(params)
-    if unknown:
-        raise KeyError(f"scheme '{name}': unknown parameter(s) {sorted(unknown)}; it takes {sorted(params)}")
-    params.update(overrides or {})
-    return module, params
+    """(module, params): DEFAULTS of the scheme module updated with `overrides` (unknown keys are an error)."""
+    module = plugins.load(__name__, name, "run")
+    return module, plugins.with_defaults(module, overrides, f"scheme '{name}'")

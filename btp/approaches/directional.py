@@ -13,6 +13,10 @@ Parameters
     max_merge_back   how many neighbours an INFEASIBLE segment may be merged with
     tag              keep per-segment states in output/state/directional_<tag>/ so a stopped run resumes by
                      running it again (a new tag starts fresh); none = keep them in memory
+
+Directional(..., single_pass=True) is the single-pass scheme (btp/decomposition/schemes/single_pass.py): pass A only,
+with an assignment that treats every train as running with the sweep, and each train's start window kept at its true
+origin even when it is pinned.
 """
 import logging
 import os
@@ -26,6 +30,7 @@ from btp import config
 from btp.approaches import NotApplicable, Solution
 from btp.decomposition.assignment import chunk_counters, merge_last_wins, segment_offsets
 from btp.decomposition.lookahead import build_line_domains
+from btp.problem.checks import origins
 from btp.problem.rules import block_length_lookup, train_number
 from btp.problem.solver import NoSolution, solve_slice
 from btp.problem.timetable import empty_result, subset
@@ -79,8 +84,11 @@ class StateStore:
 
 
 class Directional:
-    def __init__(self, instance, params):
+    def __init__(self, instance, params, single_pass=False):
         self.inst, self.p = instance, params
+        self.passes = ("A",) if single_pass else ("A", "B")
+        self.true_origins = ({int(t): s for t, s in origins(instance.data.schedule)["MAVSTTNCODE"].items()}
+                             if single_pass else None)
         self.seg, self.start, self.end = instance.extended, instance.start, instance.end
         self.asg = instance.assignment
         tag = params["tag"]
@@ -96,7 +104,7 @@ class Directional:
     def _solve(self, rows, pin_station, pinned, fixed):
         result, stats = solve_slice(rows, self.inst.data, self.inst.settings, pinned=pinned, pin_station=pin_station,
                                     fixed=fixed, distance_offset=segment_offsets(rows, self.counters),
-                                    line_domain=self.line_domain)
+                                    line_domain=self.line_domain, true_origins=self.true_origins)
         self.statuses.append(stats["status"])
         return result
 
@@ -220,17 +228,19 @@ class Directional:
             self._segment("A", k, self.solve_a)
         a_states = [(k, self.store.load("A", k)) for k in range(self.start, self.end + 1)]
         a_final, a_owner = merge_last_wins(a_states)
-        for k in range(self.end, self.start - 1, -1):
-            self._segment("B", k, lambda first, last: self.solve_b(first, last, a_final))
-        b_states = [(k, self.store.load("B", k)) for k in range(self.end, self.start - 1, -1)]
-        b_final, b_owner = merge_last_wins(b_states)
-        table = _combined_table([("A", a_final, a_owner), ("B", b_final, b_owner)])
+        passes = [("A", a_final, a_owner)]
+        if "B" in self.passes:
+            for k in range(self.end, self.start - 1, -1):
+                self._segment("B", k, lambda first, last: self.solve_b(first, last, a_final))
+            b_states = [(k, self.store.load("B", k)) for k in range(self.end, self.start - 1, -1)]
+            passes.append(("B", *merge_last_wins(b_states)))
+        table = _combined_table(passes)
         handoffs = self.handoff_consistency()
         log.info("handoffs: %s; combined table %d rows", handoffs, len(table))
         return Solution(table, info={"solves": len(self.statuses), "statuses": dict(Counter(self.statuses)),
                                      "merges": self.merges, "handoffs": handoffs,
-                                     "pass_a_runs": len(a_final["Entry_Timings"]),
-                                     "pass_b_runs": len(b_final["Entry_Timings"])})
+                                     **{f"pass_{name.lower()}_runs": len(final["Entry_Timings"])
+                                        for name, final, _ in passes}})
 
     def handoff_consistency(self):
         """At each handoff station: do neighbouring segments agree on entry and line (exit may change by design)?"""
@@ -238,6 +248,8 @@ class Directional:
         for k in range(self.start, self.end):
             for pass_name, early, late, station in (("A", k, k + 1, self.seg[k + 1][0]),
                                                     ("B", k + 1, k, self.seg[k + 1][1])):
+                if pass_name not in self.passes:
+                    continue
                 left, right = self.store.load(pass_name, early), self.store.load(pass_name, late)
                 for train, nodes in left["Entry_Timings"].items():
                     if station in nodes and station in right["Entry_Timings"].get(train, {}):

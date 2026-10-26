@@ -5,7 +5,7 @@ import dataclasses
 
 import pytest
 
-from btp.approaches import priority_groups, resolve, segmented
+from btp.approaches import priority_groups, segmented
 from btp.decomposition import schemes
 from btp.pipeline.instances import route_instance
 from btp.pipeline.metrics import evaluate
@@ -24,10 +24,14 @@ def run_variant(corridor, **overrides):
     return solution, evaluate(corridor, solution.timetable, solution.info)
 
 
-@pytest.mark.parametrize("cut", ["current", "metric_m1", "metric_m2", "metric_m3", "junctions"])
+CUT_PARAMS = {"equal_parts": {"parts": 3}, "metric_m1": {"n_segments": 3}, "metric_m2": {"n_segments": 3},
+              "metric_m3": {"n_segments": 3}}
+
+
+@pytest.mark.parametrize("cut", ["equal_parts", "current", "metric_m1", "metric_m2", "metric_m3", "junctions"])
 @pytest.mark.parametrize("scheme", ["two_pass", "single_pass"])
 def test_every_cut_and_scheme_is_feasible(corridor, cut, scheme):
-    solution, metrics = run_variant(corridor, cut=cut, scheme=scheme, cut_params={"n_segments": 3} if "metric" in cut else {},
+    solution, metrics = run_variant(corridor, cut=cut, scheme=scheme, cut_params=CUT_PARAMS.get(cut, {}),
                                     scheme_params={"max_merge_back": 6})
     assert metrics["feasible"], {k: v for k, v in metrics.items() if isinstance(v, int) and v}
     assert solution.info["segments"] >= 1 and "direction" in solution.info
@@ -68,12 +72,6 @@ def test_unknown_names_fail_early(corridor):
         schemes.resolve("no_such_scheme")
     with pytest.raises(KeyError):
         segmented.solve(corridor, {**segmented.DEFAULTS, "cut": "no_such_cut"})
-
-
-def test_the_old_approaches_are_untouched(tiny):
-    """directional and monolithic still resolve and run (their results are recorded in test_model.py)."""
-    approach, params = resolve("directional")
-    assert callable(approach.solve) and "max_merge_back" in params
 
 
 def test_priority_groups(corridor):

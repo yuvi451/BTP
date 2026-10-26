@@ -73,6 +73,14 @@ route = "HWH-CSMT"
 [approaches.directional_one_merge]
 module = "directional"
 max_merge_back = 1
+[approaches.parts2_first]
+module = "segmented"
+cut = "equal_parts"
+cut_params = {{ parts = 2 }}
+scheme = "single_pass"
+mode = "first_feasible"
+[suites]
+pair = ["directional_one_merge", "parts2_first"]
 ''')
     return str(path)
 
@@ -90,7 +98,9 @@ def test_template_copy_runs_end_to_end(new_approach, cfg, tmp_path):
     for inst in ("tiny", "tiny_corridor"):
         assert recs[inst]["status"] == "ok"
         assert recs[inst]["metrics"]["feasible"] is True
+        assert recs[inst]["metrics"]["ta_block_overlaps"] == recs[inst]["metrics"]["ta_station_overlaps"] == 0
         assert os.path.exists(os.path.join(run_dir, inst, "solution.csv"))
+        assert os.path.exists(os.path.join(run_dir, inst, "ta", "MIP_Output_BTP.xlsx"))      # the TA's input layout
     conf = json.load(open(os.path.join(run_dir, "config.json")))
     assert conf["settings"]["time_limit"] == 60 and "commit" in conf["git"]      # None outside a git checkout
     board = compare.main(["--results", str(tmp_path / "res")])
@@ -120,6 +130,7 @@ def test_feasibility_is_checked_independently(new_approach, cfg, tmp_path):
                      "--results", str(tmp_path / "res")])
     m = records(dirs[0])["tiny"]["metrics"]
     assert m["feasible"] is False and m["overlaps"] + m["connection"] > 0
+    assert m["ta_block_overlaps"] + m["ta_station_overlaps"] > 0            # the TA's checks see it too
     assert records(dirs[1])["tiny"]["status"] == "failed"
     assert "missing columns" in records(dirs[1])["tiny"]["error"]
 
@@ -128,6 +139,21 @@ def test_decomposition_on_a_route_instance_is_not_applicable(cfg, tmp_path):
     [run_dir] = run.main(["--approach", "directional_one_merge", "--instance", "tiny_corridor", "--config", cfg,
                           "--results", str(tmp_path / "res")])
     assert records(run_dir)["tiny_corridor"]["status"] == "n/a"
+
+
+def test_a_suite_runs_every_variant_in_it(cfg, tmp_path):
+    dirs = run.main(["--suite", "pair", "--instance", "tiny", "--config", cfg, "--results", str(tmp_path / "res")])
+    assert [os.path.basename(os.path.dirname(d)) for d in dirs] == ["directional_one_merge", "parts2_first"]
+    for d in dirs:
+        m = records(d)["tiny"]["metrics"]
+        assert m["feasible"] and m["ta_block_overlaps"] == m["ta_station_overlaps"] == 0
+
+
+def test_a_suite_with_an_unknown_variant_is_refused(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('[suites]\nbad = ["no_such_variant"]\n')
+    with pytest.raises(SystemExit, match="no_such_variant"):
+        run.main(["--suite", "bad", "--instance", "tiny", "--config", str(path)])
 
 
 def test_unknown_names_fail_early(cfg, tmp_path):

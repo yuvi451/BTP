@@ -50,13 +50,13 @@ def model_runs(selection) -> list:
 
 
 def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinned: dict | None = None,
-                pin_station: str | None = None, pin_exit: bool = False, fixed: dict | None = None,
+                pin_station: str | None = None, fixed: dict | None = None,
                 distance_offset: dict | None = None, line_domain: dict | None = None,
                 true_origins: dict | None = None) -> tuple[dict, dict]:
     """Schedule every train of `slice_df` (rows of the schedule at the stations to solve).
 
     pinned          result dict of earlier segments of the same pass, or None
-    pin_station     the boundary station where those runs' entry and line (and exit, if pin_exit) are pinned
+    pin_station     the boundary station where those runs' entry and line are pinned (the exit is decided here)
     fixed           result dict of runs held completely fixed (an earlier pass), or None
     distance_offset number -> allowance counter at the run's first block here
     line_domain     number -> {node: (allowed lines, previous node, next node)} (lookahead), or None
@@ -79,7 +79,7 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
     if line_domain:
         tm.restrict_lines(line_domain)
     if pinned is not None:
-        tm.pin_boundary(pinned, pin_station, pin_exit)
+        tm.pin_boundary(pinned, pin_station)
     if fixed is not None:
         tm.hold_fixed(fixed)
     tm.minimise_journey_time()

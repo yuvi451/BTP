@@ -13,12 +13,11 @@ simultaneous planning). The first groups have the corridor to themselves, so the
 """
 import math
 
-import numpy as np
 import pandas as pd
 
 from btp.approaches import Solution
 from btp.pipeline.modes import apply_mode
-from btp.problem.rules import running_days, train_number
+from btp.problem.rules import required_halts, running_days, train_number
 from btp.problem.solver import NoSolution, solve_slice
 from btp.problem.timetable import empty_result, result_to_frame, subset
 
@@ -31,10 +30,8 @@ def train_keys(rows, master, key):
     if key == "route_length":
         return rows.groupby("MAVTRAINNUMBER")["MAVSTTNCODE"].nunique()
     if key == "stops":
-        stop = rows["MANCSTPGTIME"].fillna(0).to_numpy(float)
-        halt = np.maximum.reduce([stop, 300.0 * (rows["MACRVSLSTTN"] == "Y"), 600.0 * (rows["MACCREWCHNG"] == "Y"),
-                                  1200.0 * (rows["MACLOCOCHANGE"] == "Y")])
-        return pd.Series((halt > 0).astype(int)).groupby(rows["MAVTRAINNUMBER"].to_numpy()).sum()
+        stops = (required_halts(rows) > 0).astype(int)
+        return pd.Series(stops).groupby(rows["MAVTRAINNUMBER"].to_numpy()).sum()
     if key == "days":
         days = running_days(master)
         return pd.Series({int(t): len(days.get(int(t), [])) for t in rows["MAVTRAINNUMBER"].unique()})

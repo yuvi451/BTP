@@ -11,34 +11,20 @@ follow the segment-file convention: in trunk order, the first station of segment
 boundary station), spur stations sit in the segment of the trunk station they hang off. validate_segments() checks it
 for every cut, so a new cut cannot silently break the pipeline. Modules whose name starts with "_" are ignored.
 """
-import importlib
-import pkgutil
+from btp import plugins
+
+HELPERS = ("context", "common")          # modules of this package that are not cuts
 
 
 def available():
     """Names of every cut module in this package."""
-    return sorted(m.name for m in pkgutil.iter_modules(__path__) if not m.name.startswith("_")
-                  and m.name not in ("context", "common"))
-
-
-def load(name):
-    if name not in available():
-        raise KeyError(f"no cut module '{name}' in btp/decomposition/cuts (have: {', '.join(available())})")
-    module = importlib.import_module(f"{__name__}.{name}")
-    if not callable(getattr(module, "cut", None)):
-        raise TypeError(f"btp/decomposition/cuts/{name}.py must define cut(ctx, params)")
-    return module
+    return plugins.available(__name__, HELPERS)
 
 
 def resolve(name, overrides=None):
     """(module, params): DEFAULTS of the cut module updated with `overrides` (unknown keys are an error)."""
-    module = load(name)
-    params = dict(getattr(module, "DEFAULTS", {}))
-    unknown = set(overrides or {}) - set(params)
-    if unknown:
-        raise KeyError(f"cut '{name}': unknown parameter(s) {sorted(unknown)}; it takes {sorted(params)}")
-    params.update(overrides or {})
-    return module, params
+    module = plugins.load(__name__, name, "cut", HELPERS)
+    return module, plugins.with_defaults(module, overrides, f"cut '{name}'")
 
 
 def validate_segments(segments, stations):
