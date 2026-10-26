@@ -44,6 +44,8 @@ docs/                   how it works, the maths, the data, open issues, adding a
 reference/              the TA's overlap validator (block_overlap.py), unchanged
 scripts/                job_list.py: one command per variant, for a server
 data/ output/ results/  input data / intermediate files / experiment runs (NDA, gitignored)
+                        (data/all_india_18oct/: the all-India files, docs/DATA.md)
+archive/                earlier results and partner hand-overs, as received (NDA, gitignored)
 ```
 
 ## Approaches
