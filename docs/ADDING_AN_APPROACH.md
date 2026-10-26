@@ -26,7 +26,7 @@ def solve(instance, params) -> Solution:
 | `trains` | train numbers in scope (`None` on a `route` instance = every train at those stations) |
 | `schedule_rows(stations=None, trains=None)` | the schedule rows of those stations / trains (defaults: the instance's) |
 | `segments`, `extended`, `start`, `end`, `assignment` | the decomposition (segment instances only; `None` on route instances) |
-| `settings` | `SolverSettings`: `time_limit` per solve, `seed`, `workers`, `relative_gap`, `flex_window`, `log_search`. Pass it on unchanged so the comparison stays fair |
+| `settings` | `SolverSettings`: `time_limit` per solve, `seed`, `workers`, `relative_gap`, `flex_window`, `log_search`, `first_feasible`. Pass it on unchanged so the comparison stays fair |
 
 **`params`** — `DEFAULTS` updated with the values of the variant in the config (a copy; changing it is harmless).
 
@@ -52,12 +52,13 @@ model's filter keeps is present; compares with the railway's own timetable; save
 
 | | |
 |---|---|
-| `btp.problem.solver.solve_slice(rows, data, settings, pinned=, pin_station=, pin_exit=, fixed=, distance_offset=, line_domain=)` | the model on any set of schedule rows; returns `(result dict, stats)`; raises `NoSolution` (`.status` is `INFEASIBLE` or `UNKNOWN` = time limit) |
+| `btp.problem.solver.solve_slice(rows, data, settings, pinned=, pin_station=, pin_exit=, fixed=, distance_offset=, line_domain=, true_origins=)` | the model on any set of schedule rows; returns `(result dict, stats)`; raises `NoSolution` (`.status` is `INFEASIBLE` or `UNKNOWN` = time limit) |
 | `btp.problem.timetable` | `result_to_frame`, `subset`, `empty_result`, `objective`, `journeys` |
 | `btp.decomposition.assignment` | `extend_segments`, `build_assignment`, `merge_last_wins`, `chunk_counters`, `segment_offsets` |
 | `btp.decomposition.lookahead.build_line_domains` | per-train lines that can still complete the route |
 | `btp.problem.checks` | the checkers, if your approach wants to test its own intermediate results |
 | `btp/approaches/directional.py` | the full two-pass decomposition, to copy from |
+| `btp/approaches/segmented.py` | any cut x scheme x mode; a new cut or scheme is usually simpler than a new approach (`docs/ADDING_A_CUT_OR_SCHEME.md`) |
 
 ## Worked example: split the trains by start time
 

@@ -135,6 +135,14 @@ time (UNKNOWN), do not merge (the model would only get bigger): allow more time.
 | Obstacles | Two trains of adjacent segments meeting on the shared block without either model seeing the other |
 | All lines covered by no-overlap | Lines numbered above a node's line count would have no no-overlap rule |
 
+## Other decompositions
+
+The steps above are the method in use (`directional`; in `segmented` terms, cut `current` with scheme
+`two_pass`). `segmented` swaps the cut (where the boundaries go: `btp/decomposition/cuts/`) and the scheme (how the
+segments are solved: `two_pass`, or `single_pass` with both directions in one sweep) and picks a mode (`timed` or
+`first_feasible`); the model, pins, recovery and checks stay the same. `priority_groups` cuts by train instead of by
+place. Formulas: `docs/DECOMPOSITION_STRATEGIES.md`; how to add one: `docs/ADDING_A_CUT_OR_SCHEME.md`.
+
 ## The three-move core
 
 > **cut the schedule → solve with the model → keep the answer and feed it to the next one**

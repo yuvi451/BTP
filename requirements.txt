@@ -1,5 +1,5 @@
 # Python >= 3.11 (tomllib). Tested with Python 3.14 and the versions in the comments.
-ortools>=9.10        # 9.15  CP-SAT solver. tests/test_regression.py hashes the model proto text, recorded with
+ortools>=9.10        # 9.15  CP-SAT solver. tests/test_model.py hashes the model proto text, recorded with
                      #       9.15: with another version those hash checks can fail although the model is the same
 pandas>=2.0          # 3.0
 numpy>=1.24          # 2.5

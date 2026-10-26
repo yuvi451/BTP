@@ -37,7 +37,138 @@ end = 19
 [instances.hwh_full]                   # the whole corridor (many hours for directional; monolithic does not finish)
 segments = "experiments/segments_251.csv"
 
+# Plain corridor instances for the 'segmented' approach: the cut is chosen by the approach variant, not by the instance.
+# trunk_range = [first, last] keeps those trunk stations (0 = one end of the corridor) and the spurs attached to them.
+[instances.hwh_stretch_0_30]           # real data: 31 trunk stations, the stretch to try every cut on first
+route = "HWH-CSMT"
+trunk_range = [0, 30]
+
+[instances.hwh_stretch_0_60]
+route = "HWH-CSMT"
+trunk_range = [0, 60]
+
+[instances.hwh_corridor]               # the whole corridor, every train at its stations
+route = "HWH-CSMT"
+
 # ---------------------------------------------------------------- named variants of approach modules
 # [approaches.<name>]
 # module = "directional"
 # max_merge_back = 1
+#
+# The professors' comparison: 5 cuts x 2 modes with a single pass, plus the two-pass baseline and train priority.
+# cut       current | metric_m1 | metric_m2 | metric_m3 | junctions        (btp/decomposition/cuts/)
+# scheme    two_pass | single_pass                                          (btp/decomposition/schemes/)
+# mode      timed (optimise, stop at time_limit) | first_feasible (stop at the first solution, time_limit = safety cap)
+# n_segments / budget / rule / slack / delta / day_weighted: see the docstring of the cut module.
+# Add  tag = "<name>"  to a variant for a long run, so that a stopped run resumes (new tag after any change).
+
+[approaches.single_current_timed]
+module = "segmented"
+cut = "current"
+cut_params = { budget = 100, use_instance = false }
+scheme = "single_pass"
+mode = "timed"
+time_limit = 600
+
+[approaches.single_current_first]
+module = "segmented"
+cut = "current"
+cut_params = { budget = 100, use_instance = false }
+scheme = "single_pass"
+mode = "first_feasible"
+time_limit = 3600
+
+[approaches.single_m1_timed]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 60, rule = "greedy" }
+scheme = "single_pass"
+mode = "timed"
+time_limit = 600
+
+[approaches.single_m1_first]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 60, rule = "greedy" }
+scheme = "single_pass"
+mode = "first_feasible"
+time_limit = 3600
+
+[approaches.single_m2_timed]
+module = "segmented"
+cut = "metric_m2"
+cut_params = { n_segments = 60, rule = "greedy" }
+scheme = "single_pass"
+mode = "timed"
+time_limit = 600
+
+[approaches.single_m2_first]
+module = "segmented"
+cut = "metric_m2"
+cut_params = { n_segments = 60, rule = "greedy" }
+scheme = "single_pass"
+mode = "first_feasible"
+time_limit = 3600
+
+[approaches.single_m3_timed]
+module = "segmented"
+cut = "metric_m3"
+cut_params = { n_segments = 60, rule = "greedy", delta = 60 }
+scheme = "single_pass"
+mode = "timed"
+time_limit = 600
+
+[approaches.single_m3_first]
+module = "segmented"
+cut = "metric_m3"
+cut_params = { n_segments = 60, rule = "greedy", delta = 60 }
+scheme = "single_pass"
+mode = "first_feasible"
+time_limit = 3600
+
+[approaches.single_junctions_timed]
+module = "segmented"
+cut = "junctions"
+cut_params = { max_trains = 150 }
+scheme = "single_pass"
+mode = "timed"
+time_limit = 600
+
+[approaches.single_junctions_first]
+module = "segmented"
+cut = "junctions"
+cut_params = { max_trains = 150 }
+scheme = "single_pass"
+mode = "first_feasible"
+time_limit = 3600
+
+[approaches.single_m3_valley_timed]    # the same metric, cuts placed at the quietest stations
+module = "segmented"
+cut = "metric_m3"
+cut_params = { n_segments = 60, rule = "valley", delta = 60 }
+scheme = "single_pass"
+mode = "timed"
+time_limit = 600
+
+[approaches.twopass_current_timed]     # baselines: the method of the 20 Oct result
+module = "segmented"
+cut = "current"
+cut_params = { budget = 100, use_instance = false }
+scheme = "two_pass"
+mode = "timed"
+time_limit = 600
+
+[approaches.twopass_current_first]
+module = "segmented"
+cut = "current"
+cut_params = { budget = 100, use_instance = false }
+scheme = "two_pass"
+mode = "first_feasible"
+time_limit = 3600
+
+[approaches.priority_3_route_length]   # S4: three groups, longest routes first
+module = "priority_groups"
+groups = 3
+key = "route_length"
+mode = "timed"
+time_limit = 600

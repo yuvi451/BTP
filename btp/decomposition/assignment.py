@@ -52,9 +52,12 @@ def route_pairs(schedule, stations):
     return out
 
 
-def build_assignment(schedule, segments, extended, start, end):
+def build_assignment(schedule, segments, extended, start, end, all_forward=False):
     """Assignment of the trains touching segments start..end (segments = without overlap, extended = with
-    overlap)."""
+    overlap).
+
+    all_forward=True treats every train as running with the sweep (the single-pass scheme): all trains are then
+    in include_a and include_b stays empty. The default (False) is the two-pass assignment, unchanged."""
     owner_a, owner_b = {}, {}
     for k in range(start, end + 1):
         for s in segments[k]:
@@ -78,7 +81,7 @@ def build_assignment(schedule, segments, extended, start, end):
         touched = stations_of[number] & range_stations
         if not touched:
             continue
-        forward = position[lasts[number]] >= position[firsts[number]]
+        forward = True if all_forward else position[lasts[number]] >= position[firsts[number]]
         direction[int(number)] = forward
         a.n_forward += forward
         a.n_backward += not forward

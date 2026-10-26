@@ -54,10 +54,24 @@ def segment_instance(name, data, settings, segments_path, start=0, end=None):
                     segments=segments, extended=extended, start=start, end=end, assignment=assignment)
 
 
-def route_instance(name, data, settings, route):
+def route_instance(name, data, settings, route, trunk_range=None):
+    """Every train at the stations of the corridor `route`. trunk_range = [first, last] keeps only the trunk stations
+    at those positions (0 = one end of the corridor) and the spur stations attached to them: a stretch of the
+    corridor that any cut can be applied to."""
     stations = sorted(stations_for_route(data.schedule, route))
     if not stations:
         raise ValueError(f"instance {name}: no stations found for route {route}")
+    if trunk_range is not None:
+        from btp.decomposition.analysis import network_tables
+        from btp.decomposition.segments import build_graph, find_trunk
+        rows = data.schedule[data.schedule["MAVSTTNCODE"].isin(stations)]
+        tables = network_tables(rows, data.station_lines, data.blocks)
+        trunk, spurs, _, _ = find_trunk(build_graph(tables["edges"]))
+        first, last = int(trunk_range[0]), int(trunk_range[1])
+        if not 0 <= first < last < len(trunk):
+            raise ValueError(f"instance {name}: trunk_range {trunk_range} is outside the trunk (0..{len(trunk) - 1})")
+        kept = set(trunk[first:last + 1])
+        stations = sorted(kept | {s for s, attach in spurs.items() if attach in kept})
     return Instance(name=name, data=data, settings=settings, stations=stations)
 
 
@@ -74,5 +88,5 @@ def build(name, spec, settings, data_cache=None, base_dir=None):
         path = spec["segments"] if os.path.isabs(spec["segments"]) else os.path.join(base_dir, spec["segments"])
         return segment_instance(name, data, settings, path, int(spec.get("start", 0)), spec.get("end"))
     if "route" in spec:
-        return route_instance(name, data, settings, spec["route"])
-    raise ValueError(f"instance {name}: give either 'segments' (+ start/end) or 'route'")
+        return route_instance(name, data, settings, spec["route"], spec.get("trunk_range"))
+    raise ValueError(f"instance {name}: give either 'segments' (+ start/end) or 'route' (+ optional trunk_range)")

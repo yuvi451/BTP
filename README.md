@@ -29,14 +29,20 @@ btp/                    the package
                         model and its solver, the timetable format, independent feasibility checks
   decomposition/        network tables, cutting the corridor into segments, which train is solved where,
                         line lookahead
-  approaches/           one file per approach (found automatically): monolithic, directional; _template.py
+    cuts/               one file per way of cutting (found automatically): current, metric_m1/m2/m3, junctions
+    schemes/            one file per way of solving a cut (found automatically): two_pass, single_pass
+  approaches/           one file per approach (found automatically): monolithic, directional, segmented
+                        (any cut x scheme x mode), priority_groups; _template.py
   pipeline/             instances, metrics, the runner, the leaderboard
-  tools/                command-line tools: check, validate_data, analyze, segments, compare_with_railway,
-                        export_original_format
+  tools/                command-line tools: check, ta_validate, cut_report, smoke, validate_data, analyze, segments,
+                        compare_with_railway, export_original_format
   run.py, compare.py    the two main commands
 experiments/            config.toml (approaches, instances, solver settings), segments_251.csv (the cut in use)
 tests/                  pytest suite on synthetic data (tests/fixtures/tiny_data) with expected outputs
-docs/                   how it works, the maths, the data, open issues, adding an approach
+docs/                   how it works, the maths, the data, open issues, adding an approach / a cut / a scheme,
+                        the decomposition strategies, running on a server
+reference/              the TA's overlap validator (block_overlap.py), unchanged
+scripts/                job_list.py: one command per variant, for a server
 data/ output/ results/  input data / intermediate files / experiment runs (NDA, gitignored)
 ```
 
@@ -46,6 +52,13 @@ data/ output/ results/  input data / intermediate files / experiment runs (NDA, 
 |---|---|
 | `directional` | the method: two passes over 251 overlapping segments, hand-over pins, obstacles, line lookahead, recovery by merging (`max_merge_back`), resumable with `tag` |
 | `monolithic` | the whole instance as one CP-SAT model: the reference on stretches small enough to solve, and its proven lower bound |
+| `segmented` | any **cut** x any **scheme** x either **mode**, chosen in the config: the way to compare decompositions (`docs/ADDING_A_CUT_OR_SCHEME.md`) |
+| `priority_groups` | train-priority decomposition: trains in groups by importance, each group around the earlier ones (fixed obstacles) |
+
+Cuts: `current` (distinct-train budget, as in use), `metric_m1` (trains per line at stations), `metric_m2` (trains per line
+on blocks), `metric_m3` (occupation-time weighted trains), `junctions`. Schemes: `two_pass`, `single_pass` (no pass by
+direction). Modes: `timed` (optimise, stop at the time limit) and `first_feasible` (stop at the first solution). The
+variants of the professors' 5 cuts x 2 modes comparison are already in `experiments/config.toml`.
 
 ## Run an experiment
 
@@ -64,6 +77,15 @@ failure on one instance is recorded and the run continues.
 A directional run on the whole corridor takes many hours: define a variant with `tag = "<name>"` in the config,
 so each segment's answer is kept in `output/state/directional_<name>/` and rerunning the same command resumes.
 Use a new tag after changing the code.
+
+## Try a new decomposition
+
+```
+python -m btp.tools.smoke                                    # every variant on the synthetic corridor (seconds): 0 problems
+python -m btp.tools.cut_report --approach single_m3_timed --instance hwh_stretch_0_60   # the cut on real data, counts only
+python -m btp.run --approach single_m3_first --instance hwh_stretch_0_30
+```
+A new way of cutting is one file in `btp/decomposition/cuts/` plus one entry in the config; nothing else changes.
 
 ## Compare results
 
@@ -88,6 +110,8 @@ Nothing else needs editing. The contract and a worked example: `docs/ADDING_AN_A
 
 ```
 python -m btp.tools.check --input results/<…>/solution.csv --window     # every feasibility rule, from the raw data
+python -m btp.tools.ta_validate --input results/<…>/solution.csv         # the TA's block / station overlap checks
+python -m btp.tools.cut_report --approach <variant> --instance <name>    # preview a cut without solving
 python -m btp.tools.validate_data [--route HWH-CSMT]                     # the raw data against itself
 python -m btp.tools.analyze --route HWH-CSMT                             # network tables -> output/analysis/
 python -m btp.tools.segments --route HWH-CSMT --target 100               # the cut -> output/decomposition/
@@ -111,6 +135,8 @@ BTP_RECORD=1 .venv/bin/python -m pytest -q         # rewrite tests/fixtures/expe
 | `test_pipeline.py` | a new approach file is found, run, scored and ranked; failures are recorded; feasibility is judged independently |
 | `test_units.py` | the shared rules, checks and data handling on hand-built inputs |
 | `test_docs.py` | the worked example of `docs/ADDING_AN_APPROACH.md`, run as written |
+| `test_cuts.py` | every cut gives a valid cut of the synthetic corridor, bad cuts are refused, a new cut file is found |
+| `test_schemes.py` | every cut x scheme combination is feasible, the modes behave as described, priority groups recover |
 
 The synthetic data is generated by `tests/fixtures/make_tiny_data.py`.
 
@@ -123,3 +149,6 @@ The synthetic data is generated by `tests/fixtures/make_tiny_data.py`.
 | `docs/DATA.md` | the input files, how they name lines, what to watch out for |
 | `docs/OPEN_ISSUES.md` | what is open and what to try next |
 | `docs/ADDING_AN_APPROACH.md` | the approach contract with a worked example |
+| `docs/ADDING_A_CUT_OR_SCHEME.md` | the cut and scheme contracts, what to edit for each kind of experiment, a worked example |
+| `docs/DECOMPOSITION_STRATEGIES.md` | the strategies compared (3 congestion metrics, junctions, 2 / 1 pass, train priority): formulas and code |
+| `docs/RUNNING_ON_A_SERVER.md` | environment, one job per variant, reading the results |

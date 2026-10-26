@@ -32,6 +32,7 @@ class SolverSettings:
     seed: int = 1                   # CP-SAT random_seed (1 is CP-SAT's default)
     flex_window: int = 600          # +/- s around a run's booked start
     log_search: bool = False        # CP-SAT search log on stdout
+    first_feasible: bool = False    # stop every solve at its first feasible solution (time_limit is then only a cap)
 
 
 class NoSolution(RuntimeError):
@@ -50,7 +51,8 @@ def model_runs(selection) -> list:
 
 def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinned: dict | None = None,
                 pin_station: str | None = None, pin_exit: bool = False, fixed: dict | None = None,
-                distance_offset: dict | None = None, line_domain: dict | None = None) -> tuple[dict, dict]:
+                distance_offset: dict | None = None, line_domain: dict | None = None,
+                true_origins: dict | None = None) -> tuple[dict, dict]:
     """Schedule every train of `slice_df` (rows of the schedule at the stations to solve).
 
     pinned          result dict of earlier segments of the same pass, or None
@@ -58,6 +60,7 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
     fixed           result dict of runs held completely fixed (an earlier pass), or None
     distance_offset number -> allowance counter at the run's first block here
     line_domain     number -> {node: (allowed lines, previous node, next node)} (lookahead), or None
+    true_origins    number -> first station of the whole route; keeps the start window there even when pinned
     Returns (result dict, stats dict). Raises NoSolution if CP-SAT finds no timetable.
     """
     t0 = time.time()
@@ -71,7 +74,8 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
     prep = prepare(runs, schedule, selection, data)
     tm = TimetableModel(runs, prep, connection_rules(prep, runs, schedule, data.connections),
                         flex_window=settings.flex_window, pinned=pinned,
-                        fixed_runs=set(fixed["Entry_Timings"]) if fixed else (), distance_offset=distance_offset)
+                        fixed_runs=set(fixed["Entry_Timings"]) if fixed else (), distance_offset=distance_offset,
+                        true_origins=true_origins)
     if line_domain:
         tm.restrict_lines(line_domain)
     if pinned is not None:
@@ -87,6 +91,7 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
     solver.parameters.relative_gap_limit = settings.relative_gap
     solver.parameters.random_seed = settings.seed
     solver.parameters.log_search_progress = settings.log_search
+    solver.parameters.stop_after_first_solution = bool(settings.first_feasible)
     status = solver.Solve(tm.model)
     stats.update(status=solver.StatusName(status), build_s=round(t_build, 3), solve_s=round(solver.WallTime(), 3))
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):

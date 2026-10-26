@@ -8,7 +8,8 @@ Constraints (docs/MATHS.md §1):
     1. line chain      exactly one allowed pair per consecutive node pair, agreeing on the node they share
     2. minimum times   exit of a node = entry of the next; stay >= required halt; block time >= running time + 2 x
                        allowance
-    3. start window    first entry within +/- flex_window of the booked start (not for pinned or held runs)
+    3. start window    first entry within +/- flex_window of the booked start (not for pinned or held runs, except a
+                       pinned run starting here at its true origin: true_origins)
     4. no overlap      per physical node (A-B = B-A) and line: no two runs at once, every run repeated on each
                        weekday it runs and once more a week later (the timetable repeats weekly)
 Objective: total journey time. Hand-overs between segments add: pin_boundary, hold_fixed, restrict_lines.
@@ -33,9 +34,13 @@ class TimetableModel:
     fixed_runs       run names exempt from the start window (held fixed from an earlier pass)
     flex_window      +/- seconds around the booked start
     distance_offset  number -> allowance counter value at the first block (decomposition carry-over)
+    true_origins     number -> the first station of the train's whole route; a run whose first node here is
+                     that station keeps its start window even if it is pinned (single-pass decomposition: the
+                     segment holding the origin is solved after the segments downstream of it)
     """
 
-    def __init__(self, runs, prep, pairs, flex_window=600, pinned=None, fixed_runs=(), distance_offset=None):
+    def __init__(self, runs, prep, pairs, flex_window=600, pinned=None, fixed_runs=(), distance_offset=None,
+                 true_origins=None):
         self.runs = [(int(n), int(d)) for n, d in runs]
         self.names = [f"{n}_{d}" for n, d in self.runs]
         self.prep = prep
@@ -43,6 +48,7 @@ class TimetableModel:
         self.pinned = pinned
         self.fixed_runs = set(fixed_runs)
         self.distance_offset = dict(distance_offset or {})
+        self.true_origins = true_origins or {}
         self.model = cp_model.CpModel()
         self.pairs = {}                       # (node, next node) -> [(line, line)] allowed
         self.entry, self.exit, self.duration, self.line, self.choice = {}, {}, {}, {}, {}
@@ -112,10 +118,13 @@ class TimetableModel:
 
     def _start_window(self):
         """3. A run starts within +/- flex_window of its booked start, unless an earlier segment decided one of its
-        nodes here (then its pinned time is mid-route) or it is held fixed from an earlier pass."""
+        nodes here (then its pinned time is mid-route; not if its first node here is its true origin) or it is held fixed
+        from an earlier pass."""
         m = self.model
         for (train, day), name in zip(self.runs, self.names):
-            if self.pinned is not None and any(n in self.pinned["Entry_Timings"].get(name, {}) for n in self.entry[name]):
+            at_origin = self.true_origins.get(train) == self.nodes(name)[0]
+            if (not at_origin and self.pinned is not None
+                    and any(n in self.pinned["Entry_Timings"].get(name, {}) for n in self.entry[name])):
                 continue
             if name in self.fixed_runs:
                 continue

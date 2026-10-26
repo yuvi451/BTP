@@ -41,7 +41,8 @@ Allowance    base:   α^eng_b = α^traf_b = ⌊ 480·L_b / 100 ⌋ = ⌊4.8·L_b
                      c ← c + L_b
                      if c ≥ 25 :   α^eng_b = α^traf_b = 60   and   c ← c − 25
 
-Start        o_t − w ≤ E_{t,v₀} ≤ o_t + w          w = 600 s, for trains that are not pinned
+Start        o_t − w ≤ E_{t,v₀} ≤ o_t + w          w = 600 s, for trains that are not pinned, and (single pass only,
+             `true_origins`) for a pinned train whose first node in the model is its true origin
 
 No overlap   for every canonical node κ (A–B and B–A are the same block) and every line ℓ ∈ V_κ:
              the intervals [E + 86400·d, X + 86400·d) and the same shifted by +604800 s,
@@ -50,6 +51,7 @@ No overlap   for every canonical node κ (A–B and B–A are the same block) an
 
 Objective    minimise   Σ_t ( E_{t,last} − E_{t,first} )          total journey time
 Solver       CP-SAT, 1 worker, stop at 3% relative gap or at the time limit
+             (mode first_feasible: stop at the first solution, the time limit only a cap)
 ```
 
 **Two properties of the model that matter later**
@@ -79,6 +81,9 @@ Overlap      P'_k = P_k ∪ { second station of P_{k+1} }          (neighbours s
 ```
 With Q = 100 this gives 251 segments, almost all 2 stations wide (3 with the overlap).
 
+Other ways of cutting (congestion metrics M1–M3, junctions) and of ordering the solves (single pass, train
+priority) are written as formulas in `docs/DECOMPOSITION_STRATEGIES.md`; the cut above is `cuts/current.py`.
+
 ## 3. Which trains are decided where (`btp/decomposition/assignment.build_assignment`)
 
 ```
@@ -99,6 +104,7 @@ Two corrections applied afterwards
           covers it (the smallest such k in pass A, the largest in pass B)
 ```
 Result: every train is decided in one home segment, and every block of every route is covered.
+Single pass (`all_forward=True`): every train counts as forward, so there is only pass A, with both directions.
 
 ## 4. One segment's problem M_k
 
