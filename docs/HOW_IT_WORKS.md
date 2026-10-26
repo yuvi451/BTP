@@ -5,12 +5,12 @@
 For the trains of the HWH–CSMT corridor (1,211 trains on 318 stations in the data behind the documented runs),
 choose each train's **time** and **track** at every station and block, so that no two trains are on the same
 track at the same time, every stop and every block takes at least its minimum time, and the **total journey
-time** is as small as possible. The original code builds this as one model and solves it with CP-SAT. For real
-traffic it does not finish (a real 300-train section found nothing in 2 h 24 min).
+time** is as small as possible. As one CP-SAT model this does not finish for real traffic (a real 300-train
+section found nothing in 2 h 24 min).
 
 ## The idea
 
-Cut the corridor into small pieces, solve one piece at a time with the original model, and pass each piece's
+Cut the corridor into small pieces, solve one piece at a time with the same model, and pass each piece's
 decisions to the next. The cutting is easy. **Joining the pieces so the full timetable is still valid is the
 hard part**, and most of the work in this project is that.
 
@@ -29,17 +29,20 @@ hard part**, and most of the work in this project is that.
    allowance. Each segment starts it where the whole-route count would be.
 7. **Remove dead-end tracks.** Before solving, forbid track choices that cannot lead to the end of a train's route.
 8. **Branch rules.** Extra rules for side branches and junctions.
-9. **Recovery.** If a segment is impossible, solve it together with its neighbour.
-10. **Stitch and check.** Join all answers into one table, then test it with a separate checker.
+9. **Obstacles.** A train a segment does not schedule, but whose times there an earlier segment already fixed,
+   is held in place so the segment's own trains cannot run into it.
+10. **Recovery.** If a segment is impossible, solve it together with its neighbour.
+11. **Stitch and check.** Join all answers into one table, then test it with a separate checker.
 
 ## The pipeline: where the data is cut and how it moves on
 
 ```
-RAW DATA (six CSVs in data/)                       btp/problem/data.py reads them once per instance
+RAW DATA (the CSVs in data/)                       btp/problem/data.py reads them once per instance
    │
    ▼  btp.tools.validate_data          →  data consistency report (optional, recommended first)
    ▼  btp.tools.analyze --route …      →  station tables (which trains touch which station)
-   ▼  btp.tools.segments --target 100  →  segments.csv  (segment number, station)
+   ▼  btp.tools.segments --target 100  →  segments.csv  (segment number, station; the 251 in use are
+   │                                        experiments/segments_251.csv)
    │
    ▼  python -m btp.run --approach directional --instance …      (btp/approaches/directional.py)
         │
@@ -48,7 +51,7 @@ RAW DATA (six CSVs in data/)                       btp/problem/data.py reads the
         │                         (btp/decomposition/assignment.py, computed once per instance)
         ├─ for each segment, in order  ─────────────────────────────────────────┐
         │    Directional._rows()      cut the schedule down to this segment      │ ← the data is cut here
-        │    solve_slice()            solve it with the ORIGINAL model           │
+        │    solve_slice()            solve it with the one CP-SAT model         │
         │    StateStore.save()        keep the answer for these trains           │
         │    _merged_so_far()         the next segment reads the kept answers    │ ← and fed forward here
         │ ◄──────────────────────────────────────────────────────────────────┘
@@ -58,8 +61,8 @@ RAW DATA (six CSVs in data/)                       btp/problem/data.py reads the
 ```
 
 One solve, `btp.problem.solver.solve_slice()`: `select_trains()` (filtering.py) → `prepare()`
-(preprocessing.py) → `connection_rules()` + `TimetableModel` (model.py, the original model) → lookahead, pins,
-fixed trains → CP-SAT.
+(preprocessing.py, also `connection_rules()`) → `TimetableModel` (model.py) → `restrict_lines` (lookahead),
+`pin_boundary`, `hold_fixed` → CP-SAT.
 
 ## The code, step by step
 
@@ -87,20 +90,22 @@ if forward:
 
 **The data is cut here** (`Directional._rows`): the schedule rows of this segment's stations and trains.
 
-**Solve** (unchanged original solver settings, now from `[settings]` in `experiments/config.toml`).
+**Solve** (the settings from `[settings]` in `experiments/config.toml`).
 ```python
 solver.parameters.max_time_in_seconds = float(settings.time_limit)     # 9000 s by default
 solver.parameters.num_search_workers = settings.workers                # 1
 solver.parameters.relative_gap_limit = settings.relative_gap           # 0.03
 ```
 
-**How the previous answer comes in** (`pin_boundary` fixes values before solving).
+**How the previous answer comes in** (`TimetableModel.pin_boundary` fixes values before solving).
 ```python
-m.Add(tm.Entry_Timings[name][station] == pinned["Entry_Timings"][name][station])
-m.Add(tm.Line_Assigned[name][station] == int(pinned["Line_Assigned"][name][station]))
-# the exit time is NOT fixed (pin_mode "entry_line"): this segment decides it
+self.model.Add(self.entry[name][station] == decided[station])
+if pin_exit:                     # False for the directional method: this segment decides the exit
+    self.model.Add(self.exit[name][station] == pinned["Exit_Timings"][name][station])
+self.model.Add(self.line[name][station] == int(pinned["Line_Assigned"][name][station]))
 ```
-In pass B, pass A's trains are fixed completely: entry, exit and line at every node (`hold_fixed`).
+In pass B, pass A's trains are fixed completely: entry, exit and line at every node (`hold_fixed`); so are the
+obstacles of step 9 in either pass.
 
 **What comes out of a solve**: a result dict, kept per segment (in memory, or as `A_seg123.pkl` / `B_seg123.pkl`
 under `output/state/directional_<tag>/` when the variant has a `tag`, so a stopped run resumes).
@@ -121,19 +126,17 @@ time (UNKNOWN), do not merge (the model would only get bigger): allow more time.
 | Piece | The problem it solves |
 |---|---|
 | Overlap by one block | A track fixed at a segment's last station may have no valid way onward |
-| Two passes | A train running against our order had its boundary time set by a segment that never saw the track before it |
+| Two passes | A train running against our order would have its boundary time set by a segment that never saw the track before it |
 | Home segment | With overlaps a station sits in three segments; a train would be decided three times, differently |
-| Counter carried over | Restarting the extra-time counter gave every train less required time (3.66% *better than optimal*, which is impossible) |
+| Counter carried over | Restarting the extra-time counter in each segment would give every train less required time than the one-model solve (a result *better than optimal*, which is impossible) |
 | Track lookahead | A segment can choose a track that dead-ends a few blocks later in the next segment |
 | Branch rules | Blocks in no segment; start-window clashing with a pinned time; values re-decided by a later segment |
 | Recovery by merging | A genuine contradiction between a segment and the values handed to it |
-| Obstacles (`obstacles`, 20 Oct) | Two trains of adjacent segments meeting on the shared block without either model seeing the other |
-| Line fix (`fix_valid_lines`, 20 Oct) | Lines numbered above a node's line count had no no-overlap rule |
-
-Each of these exists because something broke. The full story is in `docs/HISTORY.md`.
+| Obstacles | Two trains of adjacent segments meeting on the shared block without either model seeing the other |
+| All lines covered by no-overlap | Lines numbered above a node's line count would have no no-overlap rule |
 
 ## The three-move core
 
-> **cut the schedule → solve with the original model → keep the answer and feed it to the next one**
+> **cut the schedule → solve with the model → keep the answer and feed it to the next one**
 
 Repeated 502 times (251 segments in each of the two passes).

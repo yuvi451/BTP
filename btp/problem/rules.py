@@ -1,6 +1,6 @@
 """The model's rules, defined once and shared by the model, the decomposition, the checkers and the tools.
 
-Every function here reproduces what the original CP-SAT model does; the checkers re-derive the rules from the raw
+Every function here is what the CP-SAT model does; the checkers re-derive the rules from the raw
 tables through these functions (not through the model's own preprocessing), so they stay independent of it.
 """
 import pandas as pd
@@ -102,7 +102,7 @@ def allowed_pairs(a, b, super_of, pairs, blines, memo=None, model_fallback=False
     """Allowed (line at a, line at b) for consecutive nodes a, b (one station, one block); None = no rule.
 
     model_fallback=False reads a missing rule physically (the first station's pairs, flipped for
-    block-then-station); model_fallback=True reads it as the original model does: the same pairs, NOT flipped."""
+    block-then-station); model_fallback=True reads it as the model does: the same pairs, NOT flipped."""
     key = (a, b, model_fallback)
     if memo is not None and key in memo:
         return memo[key]

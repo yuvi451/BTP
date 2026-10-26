@@ -30,19 +30,6 @@ def result_to_frame(result):
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
-def frame_to_result(df):
-    """Inverse of result_to_frame (the first row wins for a repeated (train, node))."""
-    result = empty_result()
-    for train, node, entry, exit_, line in df[COLUMNS].itertuples(index=False):
-        train = str(train)
-        if node in result["Entry_Timings"].get(train, {}):
-            continue
-        result["Entry_Timings"].setdefault(train, {})[node] = int(entry)
-        result["Exit_Timings"].setdefault(train, {})[node] = int(exit_)
-        result["Line_Assigned"].setdefault(train, {})[node] = int(line)
-    return result
-
-
 def subset(result, keep):
     """The runs of `result` whose train number satisfies keep(number)."""
     return {key: {t: v for t, v in result[key].items() if keep(train_number(t))} for key in result}
@@ -62,8 +49,8 @@ def objective(df):
 
 
 def read_table(path):
-    """A timetable from .xlsx or .csv, with Train and Node as text."""
-    df = pd.read_excel(path) if path.endswith((".xlsx", ".xls")) else pd.read_csv(path)
+    """A timetable CSV, with Train and Node as text."""
+    df = pd.read_csv(path)
     missing = [c for c in COLUMNS if c not in df.columns]
     if missing:
         raise ValueError(f"{os.path.basename(path)} is missing columns {missing}")

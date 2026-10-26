@@ -9,7 +9,7 @@ import pytest
 
 import btp.approaches
 from btp import compare, run
-from conftest import BASELINE, TINY_DATA
+from conftest import TINY_DATA, TINY_SEGMENTS
 
 APPROACHES = os.path.dirname(btp.approaches.__file__)
 
@@ -19,7 +19,7 @@ def solve(instance, params):
     if instance.name == "tiny_corridor":
         raise RuntimeError("deliberate crash")
     from btp.approaches.monolithic import solve as mono
-    return mono(instance, {"fix_valid_lines": False})
+    return mono(instance, {})
 '''
 NOT_A_TABLE = '''
 import pandas as pd
@@ -31,7 +31,7 @@ ONE_LINE = '''
 from btp.approaches import Solution
 from btp.approaches.monolithic import solve as mono
 def solve(instance, params):
-    sol = mono(instance, {"fix_valid_lines": False})
+    sol = mono(instance, {})
     sol.timetable["Line_Assigned"] = 1          # every train on line 1: conflicts and invalid connections
     return sol
 '''
@@ -66,14 +66,13 @@ def cfg(tmp_path):
 time_limit = 60
 [instances.tiny]
 data = "{TINY_DATA}"
-segments = "{os.path.join(BASELINE, 'segments.csv')}"
+segments = "{TINY_SEGMENTS}"
 [instances.tiny_corridor]
 data = "{TINY_DATA}"
 route = "HWH-CSMT"
-[approaches.directional_v2]
+[approaches.directional_one_merge]
 module = "directional"
-obstacles = true
-fix_valid_lines = true
+max_merge_back = 1
 ''')
     return str(path)
 
@@ -93,7 +92,7 @@ def test_template_copy_runs_end_to_end(new_approach, cfg, tmp_path):
         assert recs[inst]["metrics"]["feasible"] is True
         assert os.path.exists(os.path.join(run_dir, inst, "solution.csv"))
     conf = json.load(open(os.path.join(run_dir, "config.json")))
-    assert conf["settings"]["time_limit"] == 60 and conf["git"]["commit"]
+    assert conf["settings"]["time_limit"] == 60 and "commit" in conf["git"]      # None outside a git checkout
     board = compare.main(["--results", str(tmp_path / "res")])
     assert set(board["approach"]) == {name}
     assert os.path.exists(tmp_path / "res" / "leaderboard.md")
@@ -126,7 +125,7 @@ def test_feasibility_is_checked_independently(new_approach, cfg, tmp_path):
 
 
 def test_decomposition_on_a_route_instance_is_not_applicable(cfg, tmp_path):
-    [run_dir] = run.main(["--approach", "directional_v2", "--instance", "tiny_corridor", "--config", cfg,
+    [run_dir] = run.main(["--approach", "directional_one_merge", "--instance", "tiny_corridor", "--config", cfg,
                           "--results", str(tmp_path / "res")])
     assert records(run_dir)["tiny_corridor"]["status"] == "n/a"
 
@@ -158,26 +157,18 @@ def test_an_empty_timetable_is_scored_as_infeasible(tiny):
     from btp.pipeline.instances import segment_instance
     from btp.pipeline.metrics import evaluate
     from btp.problem.solver import SolverSettings
-    inst = segment_instance("t", tiny, SolverSettings(), os.path.join(BASELINE, "segments.csv"))
+    inst = segment_instance("t", tiny, SolverSettings(), TINY_SEGMENTS)
     m = evaluate(inst, pd.DataFrame(columns=["Train", "Node", "Entry_Time", "Exit_Time", "Line_Assigned"]))
     assert m["feasible"] is False and m["trains_missing"] == m["trains_expected"] == 10 and m["objective"] == 0
 
 
-def _tiny_monolithic(tiny, **settings):
-    from btp.approaches import resolve
-    from btp.pipeline.instances import route_instance, segment_instance
-    from btp.problem.solver import SolverSettings
-    s = SolverSettings(**settings)
-    inst = (route_instance("t", tiny, s, "HWH-CSMT") if settings else
-            segment_instance("t", tiny, s, os.path.join(BASELINE, "segments.csv")))
-    module, params = resolve("monolithic")
-    return inst, module.solve(inst, params).timetable
-
-
 def test_incomplete_routes_are_infeasible(tiny):
-    """Found by the review: dropping nodes at the ends of routes must not look feasible (or better)."""
+    """Dropping nodes at the ends of routes must not look feasible (or better)."""
+    from btp.pipeline.instances import segment_instance
     from btp.pipeline.metrics import evaluate
-    inst, table = _tiny_monolithic(tiny)
+    from btp.problem.solver import SolverSettings
+    from conftest import expected_csv
+    inst, table = segment_instance("t", tiny, SolverSettings(), TINY_SEGMENTS), expected_csv("monolithic.csv")
     assert evaluate(inst, table)["feasible"] is True
     truncated = table[table.groupby("Train").cumcount(ascending=False) >= 2]     # last block + station gone
     m = evaluate(inst, truncated)
@@ -187,19 +178,12 @@ def test_incomplete_routes_are_infeasible(tiny):
     assert m["feasible"] is False and m["objective"] == 0 and m["missing_nodes"] > 0
 
 
-def test_train_cap_sets_the_expected_trains(tiny):
-    from btp.pipeline.metrics import evaluate
-    inst, table = _tiny_monolithic(tiny, train_cap=5)
-    m = evaluate(inst, table)
-    assert m["trains_expected"] == 5 and m["feasible"] is True
-
-
 def test_tools_find_the_latest_run(tmp_path, monkeypatch):
     from btp import config
     from btp.tools import common
     monkeypatch.setattr(config, "RESULTS_DIR", str(tmp_path))
     for run_name in ("20260101_000000", "20260102_000000"):
-        d = tmp_path / "directional_v2" / run_name / "tiny"
+        d = tmp_path / "directional_one_merge" / run_name / "tiny"
         d.mkdir(parents=True)
         (d / "solution.csv").write_text("x")
         os.utime(d / "solution.csv", (1, 1 if run_name.startswith("20260101") else 2))

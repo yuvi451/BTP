@@ -10,7 +10,7 @@ from btp.problem.filtering import select_trains
 from btp.problem.rules import (allowance_step, allowed_pairs, block_length_lookup, canonical, counter_states,
                                needs_fallback, required_halt, reverse, running_days)
 from btp.problem.solver import NoSolution, SolverSettings, solve_slice
-from btp.problem.timetable import frame_to_result, journeys, objective, result_to_frame, subset
+from btp.problem.timetable import journeys, objective, result_to_frame, subset
 
 
 # ---------------------------------------------------------------- data
@@ -111,7 +111,6 @@ def test_objective_and_round_trip():
               "Line_Assigned": {"1_0": {"A": 1, "A-B": 2, "B": 1}, "2_0": {"B": 1, "B-A": 1, "A": 1}}}
     df = result_to_frame(result)
     assert journeys(df) == {"1_0": 100.0, "2_0": 45.0} and objective(df) == 145.0
-    assert frame_to_result(df) == result
     assert list(subset(result, lambda n: n == 2)["Entry_Timings"]) == ["2_0"]
 
 
@@ -126,7 +125,7 @@ def test_extend_and_merge():
 
 def test_build_segments_shares_boundary_stations():
     trunk = ["A", "B", "C", "D", "E"]
-    segs = build_segments(trunk, {}, {}, set(), target=2, metric="stations")
+    segs = build_segments(trunk, {}, {}, set(), target=2, station_trains={s: {i} for i, s in enumerate(trunk)})
     assert [s["stations"] for s in segs] == [["A", "B"], ["B", "C"], ["C", "D"], ["D", "E"]]
 
 
@@ -148,11 +147,14 @@ def test_no_solution_reports_status():
     assert "UNKNOWN" in str(NoSolution("UNKNOWN")) and NoSolution("INFEASIBLE").status == "INFEASIBLE"
 
 
-# ---------------------------------------------------------------- bug fixes (docs/CHANGELOG.md)
+# ---------------------------------------------------------------- edge cases of real data
 from dataclasses import replace
 
 from btp.decomposition.analysis import stations_for_route
-from conftest import baseline_csv
+from conftest import expected_csv
+
+
+CORE = ["Train", "Node", "Entry_Time", "Exit_Time", "Line_Assigned"]
 
 
 def corridor(data):
@@ -160,12 +162,12 @@ def corridor(data):
 
 
 def test_blank_run_time_no_longer_crashes(tiny):
-    """A blank MANRUNTIME in a last row made the column float and the original model crashed (TypeError)."""
+    """A blank MANRUNTIME in a last row makes the column float; the model must still get whole seconds."""
     sched = tiny.schedule.copy()
     sched["MANRUNTIME"] = sched["MANRUNTIME"].astype(float)
     sched.loc[sched["MAVBLCKSCTN"].isna(), "MANRUNTIME"] = float("nan")
-    result, _ = solve_slice(corridor(replace(tiny, schedule=sched)), tiny, SolverSettings(train_cap=700))
-    pd.testing.assert_frame_equal(result_to_frame(result), baseline_csv("original_main.csv"), check_dtype=False)
+    result, _ = solve_slice(corridor(replace(tiny, schedule=sched)), tiny, SolverSettings())
+    pd.testing.assert_frame_equal(result_to_frame(result), expected_csv("corridor.csv")[CORE], check_dtype=False)
 
 
 def test_fractional_minimum_time_is_a_clear_error(tiny):
@@ -185,8 +187,8 @@ def test_revisiting_train_is_left_out_instead_of_crashing(tiny):
     master = pd.concat([tiny.master, pd.DataFrame({"MAVTRAINNUMBER": ["12610"], "MAVDAYSOFSRVC": ["1,1,1,1,1,1,1"]})])
     data = replace(tiny, schedule=sched, master=master)
     assert 12610 not in {t for t, _ in select_trains(corridor(data), master).runs}
-    result, _ = solve_slice(corridor(data), data, SolverSettings(train_cap=700))
-    pd.testing.assert_frame_equal(result_to_frame(result), baseline_csv("original_main.csv"), check_dtype=False)
+    result, _ = solve_slice(corridor(data), data, SolverSettings())
+    pd.testing.assert_frame_equal(result_to_frame(result), expected_csv("corridor.csv")[CORE], check_dtype=False)
 
 
 def test_direction_uses_corridor_stations_only():

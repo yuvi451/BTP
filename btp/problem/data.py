@@ -1,10 +1,8 @@
 """Read the six CRIS CSVs once per instance.
 
-Two properties of the real files are handled here, once, instead of crashing (or silently dropping every train)
-deeper down:
-  * the schedule's train column may hold non-numeric ids (the all-India file does). Rows of such trains are
-    dropped and the column becomes integer, which is what every other part of the code assumes. (The original
-    filter dropped those trains anyway; with a text column it dropped all of them.)
+Two properties of real files are handled here, once:
+  * the schedule's train column may hold non-numeric ids. Rows of such trains are dropped (the filter would drop
+    them anyway) and the column becomes integer, which is what every other part of the code assumes.
   * Train_Master may not be valid UTF-8; undecodable bytes are replaced. Its train column is always text,
     because the model looks trains up there by str(number).
 """

@@ -17,11 +17,13 @@ Everything here matches the code. File names point to where each piece is implem
 | o_t | scheduled start time of t |
 | P(u,v) | allowed (line at u, line at v) pairs for consecutive nodes u, v |
 | N_κ | number of lines recorded for node κ (a column of the data) |
+| V_κ | lines the no-overlap rule covers at κ: {1, …, N_κ} ∪ every line a pair of P names at κ |
 
 ## 1. The base model (what one solve does)
 
-Implemented in `btp/problem/model.py` (the original model, built identically; the decomposition hooks are
-listed in `docs/ORIGINAL_CODE_CHANGES.md`), solved with CP-SAT by `btp/problem/solver.py`.
+Implemented in `btp/problem/model.py`, solved with CP-SAT by `btp/problem/solver.py` (inputs from
+`btp/problem/preprocessing.py`). `tests/test_model.py::test_model_optima` checks its proven optimum on every
+synthetic slice.
 
 ```
 Domains      E, X ∈ [0, 21·86400]    Dur ∈ [0, 14400]    ℓ ∈ [1, 100]
@@ -29,9 +31,7 @@ Domains      E, X ∈ [0, 21·86400]    Dur ∈ [0, 14400]    ℓ ∈ [1, 100]
 Continuity   X_{v_i} = E_{v_{i+1}}           X_v = E_v + Dur_v
 
 Connections  exactly one pair (a,b) ∈ P(v_i, v_{i+1}) is chosen (binary variables y_{i,j}):
-                 ℓ_{v_i} = a                        (first line of the chosen pair)
-                 b of pair i = a of pair i+1        (the chain)
-                 ℓ at the last node = b of the last pair
+                 ℓ_{v_i} = a   and   ℓ_{v_{i+1}} = b          (so consecutive pairs agree on the node they share)
 
 Stops        X_s ≥ E_s + h_s          E_{next} ≥ E_s + h_s
 Blocks       E_{s'} ≥ E_b + r_b + α^eng_b + α^traf_b          (s' = station after block b)
@@ -43,7 +43,7 @@ Allowance    base:   α^eng_b = α^traf_b = ⌊ 480·L_b / 100 ⌋ = ⌊4.8·L_b
 
 Start        o_t − w ≤ E_{t,v₀} ≤ o_t + w          w = 600 s, for trains that are not pinned
 
-No overlap   for every canonical node κ (A–B and B–A are the same block) and every line ℓ ∈ {1,…,N_κ}:
+No overlap   for every canonical node κ (A–B and B–A are the same block) and every line ℓ ∈ V_κ:
              the intervals [E + 86400·d, X + 86400·d) and the same shifted by +604800 s,
              over all trains using (κ, ℓ) and all d ∈ D_t, are pairwise disjoint.
              (the interval of a train is present only if ℓ_{t,v} = ℓ)
@@ -52,13 +52,12 @@ Objective    minimise   Σ_t ( E_{t,last} − E_{t,first} )          total journ
 Solver       CP-SAT, 1 worker, stop at 3% relative gap or at the time limit
 ```
 
-**Two properties of the original model that matter later**
+**Two properties of the model that matter later**
 
 1. *The counter c has memory.* Whether a block gets the flat 120 s (60 + 60) depends on all blocks
    before it, so the model is not local to a segment.
-2. *Lines above N_κ are never checked.* The no-overlap rule only covers ℓ ≤ N_κ. A block recorded with
-   N = 2 but whose lines are numbered 1 and 3 leaves line 3 unprotected. This is the origin of 22 of
-   the 24 remaining conflicts.
+2. *Lines are numbered above N_κ at some nodes* (a block recorded with N = 2 whose lines are numbered 1 and
+   3). A rule over 1..N_κ alone would leave such lines unprotected; V_κ covers every line a run can be on.
 
 ## 2. Cutting the corridor (`btp/decomposition/segments.py`)
 
@@ -116,6 +115,10 @@ For t ∈ S_k having nodes in Σ:
     every node of t before π_t on its route that is in Σ :   fix E, X and ℓ
     the last node λ_t of t in M_k, if it is in Σ            :   fix E, X and ℓ
 
+Obstacles    a train dropped from S_k by the "drop" correction of §3 whose stations in P'_k are all
+             decided in Σ is held fixed there at its Σ values, like F_k (otherwise two trains of
+             adjacent segments could meet on the shared block without either model seeing the other)
+
 Start window applied only to trains with no node in Σ (and not to F_k)
 Counter      c₀(t,k) = the value of the counter on arrival at t's first block in M_k,
              computed along t's route across the whole range being solved
@@ -133,12 +136,13 @@ Why each rule exists:
 | Rule | Fixes |
 |---|---|
 | exit left free at the pin | pinning the exit made counter-flow trains infeasible |
-| pin the line too | otherwise the two segments disagree on the line (63.5% of crossings) |
+| pin the line too | otherwise the two segments disagree on the line at most crossings |
 | nodes before the pin pinned fully | a later segment overwrote values an earlier one had settled |
 | last node pinned fully | the same, for a train leaving into already-solved territory |
 | start window dropped for pinned trains | it contradicted a pinned mid-route time |
 | counter carried | restarting it removed ~170 s of required time per train |
 | track domains | a track chosen locally can dead-end in the next segment |
+| obstacles | two trains of neighbouring segments on the shared block, neither model seeing the other |
 
 ## 5. Recovery
 
@@ -178,5 +182,5 @@ It uses the raw data, not the model's tables, so it is independent of the solver
   that hit the time limit.
 - The combination is a **heuristic**: segments are solved in sequence with fixed values, with no feedback
   to earlier segments and no bound for the whole corridor.
-- Known limits: the line-numbering gap of the original model, the two conflicts between trains of
-  adjacent segments, and trains that revisit a station (the model keys nodes by name).
+- Known limit: a train that revisits a station cannot be represented (the model keys nodes by name); it is
+  left out of a solve in which the revisit falls.

@@ -1,5 +1,5 @@
-"""Cut a near-linear corridor into segments under a traffic budget (was rmcp_decomposition.py; RMCP-style, after
-the Motional D6.1 deliverable).
+"""Cut a near-linear corridor into segments under a distinct-train budget (RMCP-style, after the Motional D6.1
+deliverable).
 
   1. station graph from the analysis edges;
   2. trunk = the path between the two ends found by a double BFS (graph diameter heuristic);
@@ -9,7 +9,7 @@ the Motional D6.1 deliverable).
      next segment;
   5. spur stations join their attachment point's segment, and each segment also takes the neighbours of its spur
      stations (so a block where a spur rejoins the trunk lies inside a segment).
-Complexity metrics: 'trains' (distinct trains, a union over stations; the one used), 'stations', 'traffic'.
+Complexity of a segment = the number of distinct trains at its stations (a union, not a sum).
 Neighbours are visited in sorted order so the result does not depend on Python's string hashing.
 """
 import ast
@@ -21,7 +21,6 @@ import pandas as pd
 log = logging.getLogger(__name__)
 
 HARD_CAP_FACTOR = 1.2
-DEFAULT_TARGET = {"trains": 300, "stations": 40, "traffic": 1500}
 
 
 def build_graph(edges_df):
@@ -79,22 +78,17 @@ def find_trunk(adjacency):
 
 
 class _Segment:
-    """The segment being grown: its stations, traffic and complexity under one metric."""
+    """The segment being grown: its stations, traffic and distinct trains."""
 
-    def __init__(self, metric, train_count, station_trains):
-        self.metric, self.train_count, self.station_trains = metric, train_count, station_trains
+    def __init__(self, train_count, station_trains):
+        self.train_count, self.station_trains = train_count, station_trains
         self.stations, self.traffic, self.complexity, self.trains = [], 0, 0, set()
 
     def add(self, station):
         self.stations.append(station)
         self.traffic += self.train_count.get(station, 0)
-        if self.metric == "trains":
-            self.trains |= self.station_trains.get(station, set())
-            self.complexity = len(self.trains)
-        elif self.metric == "traffic":
-            self.complexity += self.train_count.get(station, 0)
-        else:
-            self.complexity += 1
+        self.trains |= self.station_trains.get(station, set())
+        self.complexity = len(self.trains)
 
     def restart_at(self, station):
         self.stations, self.traffic, self.complexity, self.trains = [], 0, 0, set()
@@ -104,20 +98,18 @@ class _Segment:
         return {"stations": list(self.stations), "complexity": self.complexity, "traffic": self.traffic}
 
 
-def build_segments(trunk, spur_attachment, train_count, junction_set, target, metric="stations", lookahead=3,
-                   station_trains=None, adjacency=None):
-    """List of {'stations', 'complexity', 'traffic'}; consecutive segments share their boundary station."""
-    uses_trains = metric == "trains"
-    if uses_trains and station_trains is None:
-        raise ValueError("metric 'trains' needs station_trains (station -> set of train numbers)")
+def build_segments(trunk, spur_attachment, train_count, junction_set, target, station_trains, lookahead=3,
+                   adjacency=None):
+    """List of {'stations', 'complexity', 'traffic'}; consecutive segments share their boundary station.
+    station_trains: station -> set of train numbers."""
     hard_cap = target * HARD_CAP_FACTOR
-    segments, cur = [], _Segment(metric, train_count, station_trains or {})
+    segments, cur = [], _Segment(train_count, station_trains)
     i, n = 0, len(trunk)
     while i < n:
         station = trunk[i]
         #Close early (under target) rather than absorb one station that jumps past the hard cap; never with a
         #lone boundary station, which must accept whatever comes next or the walk would not advance.
-        if uses_trains and len(cur.stations) >= 2 and cur.complexity < target:
+        if len(cur.stations) >= 2 and cur.complexity < target:
             if len(cur.trains | station_trains.get(station, set())) > hard_cap:
                 segments.append(cur.close())
                 cur.restart_at(cur.stations[-1])
@@ -134,40 +126,33 @@ def build_segments(trunk, spur_attachment, train_count, junction_set, target, me
         i += 1
     if cur.stations:
         segments.append(cur.close())
-    _attach_spurs(segments, spur_attachment, train_count, station_trains, metric, adjacency)
+    _attach_spurs(segments, spur_attachment, train_count, station_trains, adjacency)
     return segments
 
 
 def _junction_ahead(trunk, i, lookahead, junction_set, cur, station_trains, hard_cap):
     """Index to close the segment at: a junction within `lookahead` stations if it fits under the hard cap."""
-    trains = set(cur.trains) if cur.metric == "trains" else None
+    trains = set(cur.trains)
     for j in range(i + 1, min(i + 1 + lookahead, len(trunk))):
         if trunk[j] not in junction_set:
             continue
-        if trains is not None:
-            trains |= station_trains.get(trunk[j], set())
-            if len(trains) > hard_cap:
-                break
+        trains |= station_trains.get(trunk[j], set())
+        if len(trains) > hard_cap:
+            break
         return j
     return i
 
 
-def _attach_spurs(segments, spur_attachment, train_count, station_trains, metric, adjacency):
+def _attach_spurs(segments, spur_attachment, train_count, station_trains, adjacency):
     where = {st: idx for idx, seg in enumerate(segments) for st in seg["stations"]}
-    trains = [set().union(*(station_trains.get(st, set()) for st in seg["stations"])) for seg in segments] \
-        if metric == "trains" else None
+    trains = [set().union(*(station_trains.get(st, set()) for st in seg["stations"])) for seg in segments]
 
     def grow(idx, st):
         seg = segments[idx]
         seg["stations"].append(st)
         seg["traffic"] += train_count.get(st, 0)
-        if metric == "trains":
-            trains[idx] |= station_trains.get(st, set())
-            seg["complexity"] = len(trains[idx])
-        elif metric == "traffic":
-            seg["complexity"] += train_count.get(st, 0)
-        else:
-            seg["complexity"] += 1
+        trains[idx] |= station_trains.get(st, set())
+        seg["complexity"] = len(trains[idx])
 
     for spur, attach in spur_attachment.items():
         if attach in where:
@@ -186,21 +171,20 @@ def _attach_spurs(segments, spur_attachment, train_count, station_trains, metric
             log.info("segment %d: added %d station(s) to cover the blocks touching its spur stations", idx, len(add))
 
 
-def decompose(station_stats, edges, target, metric="trains", station_trains=None):
+def decompose(station_stats, edges, target, station_trains):
     """Run the whole cut. Returns (segments, segments table, summary table)."""
     train_count = dict(zip(station_stats["MAVSTTNCODE"], station_stats["train_count"]))
     junctions = set(station_stats.loc[station_stats["likely_junction"], "MAVSTTNCODE"])
     adjacency = build_graph(edges)
     trunk, spurs, end_a, end_b = find_trunk(adjacency)
     log.info("trunk %s <-> %s: %d stations, %d spur stations", end_a, end_b, len(trunk), len(spurs))
-    segments = build_segments(trunk, spurs, train_count, junctions, target, metric=metric,
-                              station_trains=station_trains, adjacency=adjacency)
+    segments = build_segments(trunk, spurs, train_count, junctions, target, station_trains, adjacency=adjacency)
     rows, summary = [], []
     for idx, seg in enumerate(segments):
         name = f"{seg['stations'][0]}-{seg['stations'][-1]}"
         rows += [{"segment_index": idx, "segment_name": name, "station": st} for st in seg["stations"]]
         summary.append({"segment_index": idx, "segment_name": name, "num_stations": len(seg["stations"]),
-                        f"complexity_{metric}": seg["complexity"], "total_traffic": seg["traffic"],
+                        "complexity_trains": seg["complexity"], "total_traffic": seg["traffic"],
                         "contains_junction": any(st in junctions for st in seg["stations"])})
     return segments, pd.DataFrame(rows), pd.DataFrame(summary)
 

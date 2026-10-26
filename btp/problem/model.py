@@ -1,336 +1,223 @@
-"""The CP-SAT timetabling model (was incremental_heuristic_decomposition_CP_SAT_latest.MIP_Heuristic).
+"""The CP-SAT timetabling model.
 
-The model is built with exactly the original variables, names, constraints and order (the baseline fixtures check
-the SHA-256 of the model proto), because CP-SAT may return a different optimal timetable for a model that is only
-reordered. This includes three structures that do not change the feasible set (halt indicators, one presence
-literal per running day, the pairwise LineVars block); see docs/OPEN_ISSUES.md, "Known limits".
-
-Variables per run and node: entry, exit, duration, line; per consecutive node pair a one-hot choice among the
-allowed line pairs; per (node, line, running day) an optional interval and its copy one week later.
+Per run (train number, day 0) and node of its route (station, block, station, ..., station):
+    entry, exit, duration   integer seconds, exit = entry + duration
+    line                    the line used at the node
+    choice                  per consecutive node pair, one boolean per allowed (line, line) pair
+Constraints (docs/MATHS.md §1):
+    1. line chain      exactly one allowed pair per consecutive node pair, agreeing on the node they share
+    2. minimum times   exit of a node = entry of the next; stay >= required halt; block time >= running time + 2 x
+                       allowance
+    3. start window    first entry within +/- flex_window of the booked start (not for pinned or held runs)
+    4. no overlap      per physical node (A-B = B-A) and line: no two runs at once, every run repeated on each
+                       weekday it runs and once more a week later (the timetable repeats weekly)
+Objective: total journey time. Hand-overs between segments add: pin_boundary, hold_fixed, restrict_lines.
 """
 import logging
 
 from ortools.sat.python import cp_model
 
-from btp.problem.rules import allowance_step, canonical
+from btp.problem.rules import DAY, WEEK, allowance_step, canonical
 
 log = logging.getLogger(__name__)
 
-HORIZON = 86400 * 21          # entry / exit domain
+HORIZON = 21 * DAY            # entry / exit domain
 MAX_NODE_TIME = 14400         # a station or block visit lasts at most 4 h
 MAX_LINE = 100
-HALT_LB, HALT_UB = 1, 20000   # bounds of the (redundant) halt indicators
 
 
 class TimetableModel:
-    """Build the model for `runs` [(number, day)] from Prepared data.
+    """The model for `runs` [(number, day)] built from Prepared data and the allowed line pairs.
 
-    pinned        result dict of earlier segments (obj_1): a run with any node in it skips its start window
-    pin_station   the segment's boundary station (only used in messages, as in the original)
-    flex_window   +/- seconds around the booked start
-    fixed_runs    run names exempt from the start window (held fixed from an earlier pass)
+    pinned           result dict of earlier segments: a run with any node in it skips the start window
+    fixed_runs       run names exempt from the start window (held fixed from an earlier pass)
+    flex_window      +/- seconds around the booked start
     distance_offset  number -> allowance counter value at the first block (decomposition carry-over)
     """
 
-    def __init__(self, runs, prep, valid_connections, flex_window=600, pinned=None, pin_station="98765",
-                 fixed_runs=(), distance_offset=None):
-        self.trains = [(int(n), int(d)) for n, d in runs]
-        self.stations = prep.route
-        self.blocks = prep.block_route
-        self.halt_time = prep.stopping_time
-        self.halt_time_new = prep.stopping_time_new
-        self.travel_time = prep.min_travel_time
-        self.start_time = prep.starting_time
-        self.block_length = prep.block_length
-        self.valid_lines = prep.valid_lines
-        self.day_movement = prep.day_movement
-        self.valid_connections = valid_connections
+    def __init__(self, runs, prep, pairs, flex_window=600, pinned=None, fixed_runs=(), distance_offset=None):
+        self.runs = [(int(n), int(d)) for n, d in runs]
+        self.names = [f"{n}_{d}" for n, d in self.runs]
+        self.prep = prep
         self.flex_window = flex_window
-        self.obj_1 = pinned
-        self.border_station = pin_station
+        self.pinned = pinned
         self.fixed_runs = set(fixed_runs)
         self.distance_offset = dict(distance_offset or {})
         self.model = cp_model.CpModel()
-        self.add_decision_variables()
-        self.add_constraints()
-
-    # ------------------------------------------------------------------ variables
-    def add_decision_variables(self):
-        m = self.model
-        self.Choice_Connection = {}
-        for train, day in self.trains:
-            name = f"{train}_{day}"
-            choice = self.Choice_Connection[name] = {}
-            prev_block = None
-            for station, block in zip(self.stations[train][:-1], self.blocks[train]):
-                if prev_block is not None:
-                    choice[(prev_block, station)] = self._choices(train, prev_block, station)
-                prev_block = block
-                choice[(station, block)] = self._choices(train, station, block)
-            if prev_block is not None:
-                last = self.stations[train][-1]
-                choice[(prev_block, last)] = self._choices(train, prev_block, last)
-
-        self.Entry_Timings, self.Exit_Timings, self.Line_Assigned = {}, {}, {}
-        self.Interval, self.Duration = {}, {}
-        for train, day in self.trains:
-            name = f"{train}_{day}"
-            entry = self.Entry_Timings[name] = {}
-            exit_ = self.Exit_Timings[name] = {}
-            line = self.Line_Assigned[name] = {}
-            dur = self.Duration[name] = {}
-            interval = self.Interval[name] = {}
-            prev_block = None
-            for station, block in zip(self.stations[train][:-1], self.blocks[train]):
-                entry[station] = m.NewIntVar(0, HORIZON, f"Entry_Time_{name}_{station}")
-                if prev_block is not None:
-                    m.Add(exit_[prev_block] == entry[station])
-                entry[block] = m.NewIntVar(0, HORIZON, f"Entry_Time_{name}_{block}")
-                exit_[block] = m.NewIntVar(0, HORIZON, f"Exit_Time_{name}_{block}")
-                exit_[station] = m.NewIntVar(0, HORIZON, f"Exit_Time_{name}_{station}")
-                m.Add(exit_[station] == entry[block])
-                prev_block = block
-                line[station] = m.NewIntVar(1, MAX_LINE, f"Line_{name}_{station}")
-                line[block] = m.NewIntVar(1, MAX_LINE, f"Line_{name}_{block}")
-                dur[station] = m.NewIntVar(0, MAX_NODE_TIME, f"Duration_{name}_{station}")
-                dur[block] = m.NewIntVar(0, MAX_NODE_TIME, f"Duration_{name}_{block}")
-                interval[station] = m.NewIntervalVar(entry[station], dur[station], exit_[station], f"Interval_{name}_{station}")
-                interval[block] = m.NewIntervalVar(entry[block], dur[block], exit_[block], f"Interval_{name}_{block}")
-            last = self.stations[train][-1]
-            entry[last] = m.NewIntVar(0, HORIZON, f"Entry_Time_{name}_{last}")
-            exit_[last] = m.NewIntVar(0, HORIZON, f"Exit_Time_{name}_{last}")
-            if prev_block is not None:
-                m.Add(exit_[prev_block] == entry[last])
-            line[last] = m.NewIntVar(1, MAX_LINE, f"Line_{name}_{last}")
-            dur[last] = m.NewIntVar(0, MAX_NODE_TIME, f"Duration_{name}_{last}")
-            interval[last] = m.NewIntervalVar(entry[last], dur[last], exit_[last], f"Interval_{name}_{last}")
-
-    def _choices(self, train, a, b):
-        return {i: self.model.NewBoolVar(f"Choice_{train}_{a}_{b}_{i}") for i in range(len(self.valid_connections[(a, b)]))}
-
-    # ------------------------------------------------------------------ constraints
-    def add_constraints(self):
+        self.pairs = {}                       # (node, next node) -> [(line, line)] allowed
+        self.entry, self.exit, self.duration, self.line, self.choice = {}, {}, {}, {}, {}
+        for (train, _), name in zip(self.runs, self.names):
+            self._variables(train, name, pairs)
         self._line_chain()
         self._minimum_times()
         self._start_window()
         self._no_overlap()
-        self._pairwise_line_vars()
+
+    def nodes(self, name):
+        return list(self.entry[name])
+
+    # ------------------------------------------------------------------ variables
+    def _variables(self, train, name, pairs):
+        m = self.model
+        stations, blocks = self.prep.route[train], self.prep.block_route[train]
+        route = [x for s, b in zip(stations[:-1], blocks) for x in (s, b)] + [stations[-1]]
+        entry, exit_, dur, line = (self.entry.setdefault(name, {}), self.exit.setdefault(name, {}),
+                                   self.duration.setdefault(name, {}), self.line.setdefault(name, {}))
+        for node in route:
+            entry[node] = m.NewIntVar(0, HORIZON, f"entry_{name}_{node}")
+            exit_[node] = m.NewIntVar(0, HORIZON, f"exit_{name}_{node}")
+            dur[node] = m.NewIntVar(0, MAX_NODE_TIME, f"duration_{name}_{node}")
+            line[node] = m.NewIntVar(1, MAX_LINE, f"line_{name}_{node}")
+        choice = self.choice[name] = {}
+        for key in zip(route[:-1], route[1:]):
+            if key not in self.pairs:
+                self.pairs[key] = [(int(a), int(b)) for a, b in pairs[key]]
+            choice[key] = [m.NewBoolVar(f"choice_{train}_{key[0]}_{key[1]}_{i}") for i in range(len(self.pairs[key]))]
 
     def _pair_line(self, name, key, position):
         """Line at `position` (0 = first node, 1 = second) of the chosen pair for node pair `key`."""
-        choice = self.Choice_Connection[name][key]
-        pairs = self.valid_connections[key]
-        return sum(pairs[j][position] * choice[j] for j in range(len(choice)))
+        return sum(pair[position] * b for pair, b in zip(self.pairs[key], self.choice[name][key]))
 
+    # ------------------------------------------------------------------ constraints
     def _line_chain(self):
-        """1. Exactly one allowed line pair per consecutive node pair, chained along the route."""
+        """1. Exactly one allowed pair per node pair; its lines are the lines of the two nodes."""
         m = self.model
-        for train, day in self.trains:
-            name = f"{train}_{day}"
-            keys = list(self.Choice_Connection[name])
-            nodes = list(self.Line_Assigned[name])
+        for name in self.names:
+            keys, line = list(self.choice[name]), self.line[name]
             for key in keys:
-                self.valid_connections[key] = [(int(a), int(b)) for (a, b) in self.valid_connections[key]]
-            for i, key in enumerate(keys):
-                line_1 = m.NewIntVar(1, MAX_LINE, f"First_Line_Chosen_{name}_{i}")
-                line_2 = m.NewIntVar(1, MAX_LINE, f"Second_Line_Chosen_{name}_{i}")
-                line_3 = m.NewIntVar(1, MAX_LINE, f"Following_Line_Chosen_{name}_{i}")
-                m.Add(sum(self.Choice_Connection[name][key].values()) == 1)
-                m.Add(line_1 == self._pair_line(name, key, 0))
-                m.Add(self.Line_Assigned[name][nodes[i]] == line_1)
-                m.Add(line_2 == self._pair_line(name, key, 1))
-                if i == len(keys) - 1:
-                    m.Add(self.Line_Assigned[name][nodes[i + 1]] == line_2)
-                else:
-                    m.Add(line_3 == self._pair_line(name, keys[i + 1], 0))
-                    m.Add(line_2 == line_3)
+                m.Add(sum(self.choice[name][key]) == 1)
+                m.Add(line[key[0]] == self._pair_line(name, key, 0))
+                m.Add(line[key[1]] == self._pair_line(name, key, 1))
 
     def _minimum_times(self):
-        """2. Stops last at least the required halt; blocks take the minimum running time plus allowances."""
+        """2. Exit = next entry; stays last at least the required halt; blocks take the minimum running time plus
+        engineering and traffic allowance."""
         m = self.model
-        for train, day in self.trains:
-            name = f"{train}_{day}"
+        for (train, _), name in zip(self.runs, self.names):
             counter = self.distance_offset.get(train, 0)
-            entry, exit_, dur = self.Entry_Timings[name], self.Exit_Timings[name], self.Duration[name]
+            entry, exit_, dur = self.entry[name], self.exit[name], self.duration[name]
             nodes = list(entry)
             for i, node in enumerate(nodes):
+                if i + 1 < len(nodes):
+                    m.Add(exit_[node] == entry[nodes[i + 1]])
                 if i % 2 == 0:
-                    halt = self.halt_time_new[train][node]
-                    if i < len(nodes) - 1:
+                    halt = self.prep.min_halt[train][node]
+                    if i + 1 < len(nodes):
                         m.Add(entry[nodes[i + 1]] >= entry[node] + halt)
                     m.Add(exit_[node] >= entry[node] + halt)
                 else:
-                    allowance, counter = allowance_step(self.block_length[node], counter)
-                    #Halt indicators: they only bound the booked dwell (<= HALT_UB) and enter the running-time
-                    #constraint with coefficient 0, exactly as in the original model.
-                    z_halt = m.NewBoolVar(f"Halt_Indicator_{name}_{nodes[i - 1]}")
-                    z_halt_next = m.NewBoolVar(f"Halt_Indicator_{name}_{nodes[i + 1]}")
-                    before, after = self.halt_time[train][nodes[i - 1]], self.halt_time[train][nodes[i + 1]]
-                    if before >= HALT_UB:
-                        log.warning("booked dwell of %s s is above the model's %s s halt bound", before, HALT_UB)
-                    m.Add(before >= HALT_LB * z_halt)
-                    m.Add(before <= HALT_UB * z_halt)
-                    m.Add(after >= HALT_LB * z_halt_next)
-                    m.Add(after <= HALT_UB * z_halt_next)
-                    m.Add(entry[nodes[i + 1]] >= entry[node] + self.travel_time[train][node] + 0 * z_halt
-                          + 0 * z_halt_next + 0 + allowance + allowance)
+                    allowance, counter = allowance_step(self.prep.block_length[node], counter)
+                    m.Add(entry[nodes[i + 1]] >= entry[node] + self.prep.min_run[train][node] + 2 * allowance)
                 m.Add(exit_[node] == entry[node] + dur[node])
 
     def _start_window(self):
         """3. A run starts within +/- flex_window of its booked start, unless an earlier segment decided one of its
         nodes here (then its pinned time is mid-route) or it is held fixed from an earlier pass."""
         m = self.model
-        for train, day in self.trains:
-            name = f"{train}_{day}"
-            if self.obj_1 is not None and name in self.obj_1["Entry_Timings"]:
-                decided = self.obj_1["Entry_Timings"][name]
-                if any(node in decided for node in self.Entry_Timings[name]):
-                    log.debug("start window not applied to %s (pinned near %s)", name, self.border_station)
-                    continue
+        for (train, day), name in zip(self.runs, self.names):
+            if self.pinned is not None and any(n in self.pinned["Entry_Timings"].get(name, {}) for n in self.entry[name]):
+                continue
             if name in self.fixed_runs:
                 continue
-            origin = list(self.Entry_Timings[name])[0]
-            booked = self.start_time[train] + 86400 * day
-            m.Add(self.Entry_Timings[name][origin] >= booked - self.flex_window)
-            m.Add(self.Entry_Timings[name][origin] <= booked + self.flex_window)
+            first = self.entry[name][self.nodes(name)[0]]
+            booked = self.prep.starting_time[train] + DAY * day
+            m.Add(first >= booked - self.flex_window)
+            m.Add(first <= booked + self.flex_window)
 
     def _no_overlap(self):
-        """4. No two runs on one line of one station / block (A-B = B-A) at once, on the repeating week."""
+        """4. No two runs on one line of one physical station / block at once, on the repeating week."""
         m = self.model
-        self.Line_Present, self.Optional_Intervals = {}, {}
-        for train, day in self.trains:
-            name = f"{train}_{day}"
-            self.Line_Present[name], self.Optional_Intervals[name] = {}, {}
-            entry, exit_, dur = self.Entry_Timings[name], self.Exit_Timings[name], self.Duration[name]
-            for node in entry:
-                intervals = self.Optional_Intervals[name][node] = {}
-                self.Line_Present[name][node] = {}
-                for ind in range(7):
-                    if self.day_movement[train][ind] != 1:
-                        continue
-                    for line in self.valid_lines[node]:
-                        intervals.setdefault(line, [])
-                        p = m.NewBoolVar(f"Present_{name}_{node}_{line}")
-                        self.Line_Present[name][node][line] = p
-                        m.Add(self.Line_Assigned[name][node] == line).OnlyEnforceIf(p)
-                        m.Add(self.Line_Assigned[name][node] != line).OnlyEnforceIf(p.Not())
-                        intervals[line].append(m.NewOptionalIntervalVar(
-                            entry[node] + ind * 86400, dur[node], exit_[node] + ind * 86400, p,
-                            f"Interval_{name}_{node}_{line}_{ind}"))
-                        intervals[line].append(m.NewOptionalIntervalVar(
-                            entry[node] + ind * 86400 + 604800, dur[node], exit_[node] + 604800 + ind * 86400, p,
-                            f"Interval_Week_Up_{name}_{node}_{line}_{ind}"))
         per_resource = {}
-        for name, nodes in self.Optional_Intervals.items():
-            for node, by_line in nodes.items():
-                for line, intervals in by_line.items():
-                    per_resource.setdefault((canonical(node), line), []).extend(intervals)
+        for (train, _), name in zip(self.runs, self.names):
+            days = [d for d in range(7) if self.prep.day_movement[train][d] == 1]
+            if not days:
+                continue
+            entry, exit_, dur = self.entry[name], self.exit[name], self.duration[name]
+            for node in entry:
+                for line in self.prep.valid_lines[node]:
+                    present = m.NewBoolVar(f"present_{name}_{node}_{line}")
+                    m.Add(self.line[name][node] == line).OnlyEnforceIf(present)
+                    m.Add(self.line[name][node] != line).OnlyEnforceIf(present.Not())
+                    group = per_resource.setdefault((canonical(node), line), [])
+                    for d in days:
+                        for shift in (d * DAY, d * DAY + WEEK):
+                            group.append(m.NewOptionalIntervalVar(entry[node] + shift, dur[node], exit_[node] + shift,
+                                                                  present, f"interval_{name}_{node}_{line}_{shift}"))
         for intervals in per_resource.values():
             if len(intervals) > 1:
                 m.AddNoOverlap(intervals)
 
-    def _pairwise_line_vars(self):
-        """5. Auxiliary line variables for every pair of runs at shared stations and blocks (original constraint 5;
-        they repeat information already in the model)."""
-        m = self.model
-        self.LineVars = {}
-        routes = {}
-        for train, day in self.trains:
-            keys = list(self.Choice_Connection[f"{train}_{day}"])
-            if keys:
-                stations = {keys[i][0]: keys[i] for i in range(len(keys)) if i % 2 == 0}
-                stations[keys[-1][1]] = keys[-1]
-                blocks = {keys[i][1]: keys[i] for i in range(len(keys)) if i % 2 == 0}
-                routes[f"{train}_{day}"] = (stations, blocks, list(stations)[-1], list(stations))
-        for train1, day1 in self.trains:
-            name_1 = f"{train1}_{day1}"
-            for train2, day2 in self.trains:
-                name_2 = f"{train2}_{day2}"
-                if name_1 <= name_2 or name_1 not in routes or name_2 not in routes:
+    # ------------------------------------------------------------------ objective and hand-overs
+    def minimise_journey_time(self):
+        """Objective: sum over runs of (entry at the last node - entry at the first node)."""
+        self.model.Minimize(sum(e[list(e)[-1]] - e[list(e)[0]] for e in self.entry.values()))
+
+    def restrict_lines(self, line_domain):
+        """Lookahead: keep a run's line at a node within the lines that can still complete its route, wherever the
+        node has the same neighbours here as on the route the sets were computed on."""
+        restricted = 0
+        for name, line_vars in self.line.items():
+            domains = line_domain.get(int(name.split("_")[0]))
+            if not domains:
+                continue
+            nodes = list(line_vars)
+            for pos, node in enumerate(nodes):
+                if node not in domains:
                     continue
-                station_1, blocks_1, last_1, _ = routes[name_1]
-                station_2, blocks_2, last_2, order_2 = routes[name_2]
-                common_stations = [s for s in station_1 if s in station_2]
-                if not common_stations:
-                    continue          # nothing is created for such a pair (blocks need a common station)
-                common_blocks = [b for b in blocks_1 if b in blocks_2 or "-".join(b.split("-")[::-1]) in blocks_2]
-                for station in common_stations:
-                    line_1 = m.NewIntVar(1, MAX_LINE, f"line_{name_1}_{station}")
-                    line_2 = m.NewIntVar(1, MAX_LINE, f"line_{name_1}_{station}")
-                    self.LineVars[(name_1, station)] = line_1
-                    self.LineVars[(name_2, station)] = line_2
-                    m.Add(line_1 == self._pair_line(name_1, station_1[station], 1 if station == last_1 else 0))
-                    m.Add(line_2 == self._pair_line(name_2, station_2[station], 1 if station == last_2 else 0))
-                for block in common_blocks:
-                    block1 = block2 = block
-                    s1 = order_2.index(common_stations[0])
-                    s2 = order_2.index(common_stations[-1])
-                    if s1 > s2:
-                        block2 = "-".join(block.split("-")[::-1])
-                    if s1 == s2 and block2 not in blocks_2:
-                        block2 = "-".join(block.split("-")[::-1])
-                    line_1 = m.NewIntVar(1, MAX_LINE, f"line_{name_1}_{block1}")
-                    line_2 = m.NewIntVar(1, MAX_LINE, f"line_{name_1}_{block2}")
-                    m.Add(line_1 == self._pair_line(name_1, blocks_1[block1], 1))
-                    m.Add(line_2 == self._pair_line(name_2, blocks_2[block2], 1))
-                    self.LineVars[(name_1, block1)] = line_1
-                    self.LineVars[(name_2, block2)] = line_2
+                allowed, prev_node, next_node = domains[node]
+                here_prev = nodes[pos - 1] if pos > 0 else None
+                here_next = nodes[pos + 1] if pos < len(nodes) - 1 else None
+                if (here_prev is not None and here_prev != prev_node) or (here_next is not None and here_next != next_node):
+                    continue
+                self.model.AddLinearExpressionInDomain(line_vars[node], cp_model.Domain.FromValues(sorted(allowed)))
+                restricted += 1
+        log.info("lookahead line restrictions: %d", restricted)
 
+    def pin_boundary(self, pinned, pin_station, pin_exit):
+        """Hand-over from earlier segments of the same pass.
 
-def connection_rules(prep, runs, schedule, connections):
-    """Allowed line pairs per consecutive node pair, keyed (station, block) or (block, station).
+        For each run also in `pinned`: pin entry and line (and exit, if pin_exit) at the pin station (or, for a run
+        that never passes it, at its first node here that an earlier segment decided); pin completely every
+        earlier-decided node before that station; and pin completely its last node here if an earlier segment
+        decided it (the run leaves into territory an already-solved segment owns)."""
+        common = [name for name in pinned["Entry_Timings"] if name in self.entry]
+        n_fallback = n_before = n_full = 0
+        for name in common:
+            decided = pinned["Entry_Timings"][name]
+            nodes = self.nodes(name)
+            station = pin_station
+            if station not in decided:
+                station = next((node for node in nodes if node in decided), None)
+                if station is None:
+                    continue
+                n_fallback += 1
+            self.model.Add(self.entry[name][station] == decided[station])
+            if pin_exit:
+                self.model.Add(self.exit[name][station] == pinned["Exit_Timings"][name][station])
+            self.model.Add(self.line[name][station] == int(pinned["Line_Assigned"][name][station]))
+            if station in nodes:
+                for node in nodes[:nodes.index(station)]:
+                    if node in decided:
+                        self._hold(name, node, pinned)
+                        n_before += 1
+        for name in common:
+            last = self.nodes(name)[-1]
+            if last in pinned["Entry_Timings"][name]:
+                self._hold(name, last, pinned)
+                n_full += 1
+        log.info("pins: per-train pin station %d, nodes before the pin %d, exit nodes pinned fully %d",
+                 n_fallback, n_before, n_full)
 
-    Starts from the station-side pairs of the preprocessing (DataLoader.modify_data_mip of the original) and then
-    re-reads Line_Connections directly for every pair on the runs' routes (the original MIP_Heuristic re-check),
-    including its super-block rules and the un-flipped last-station fallback where no direct rule exists."""
-    rules = {}
-    for station, by_block in prep.valid.items():
-        for block, pairs in by_block.items():
-            rules[(station, block) if station == block.split("-")[0] else (block, station)] = pairs
+    def hold_fixed(self, fixed):
+        """Hold every node of the runs in `fixed` at its values (obstacles from an earlier pass)."""
+        held = [name for name in fixed["Entry_Timings"] if name in self.entry]
+        for name in held:
+            for node in fixed["Entry_Timings"][name]:
+                if node in self.entry[name]:
+                    self._hold(name, node, fixed)
+        log.info("runs held fixed: %d", len(held))
 
-    super_first = schedule.drop_duplicates("MAVBLCKSCTN").set_index("MAVBLCKSCTN")["MAVCOABLCKSCTN"].to_dict()
-    rows = {k: g for k, g in connections.groupby(["MAVSTTNCODE", "MAVBLCKSCTN"], sort=False)}
-    block_lines = {b: g["MANBSLINENUMB"].unique().tolist() for b, g in connections.groupby("MAVBLCKSCTN", sort=False)}
-    none = connections.iloc[0:0]
-
-    def at(station, block):
-        return rows.get((station, block), none)
-
-    for train, _ in runs:
-        stations, blocks = prep.route[train], prep.block_route[train]
-        route = []
-        for i in range(len(stations) - 1):
-            route += [stations[i], blocks[i]]
-        route.append(stations[-1])
-        for i in range(len(route) - 1):
-            if i % 2 == 0:
-                station, block = route[i], route[i + 1]
-                sup = super_first[block]
-                if block == sup:
-                    r = at(station, block)
-                    lis = list(zip(r["MANSTTNLINENUMB"].to_list(), r["MANBSLINENUMB"].to_list()))
-                    if lis:
-                        rules[(station, block)] = lis
-                else:
-                    if station == sup.split("-")[0]:
-                        r = at(station, sup)
-                        lis = list(zip(r["MANSTTNLINENUMB"].to_list(), r["MANBSLINENUMB"].to_list()))
-                    else:
-                        lis = [(x, x) for x in block_lines.get(sup, [])]
-                    rules[(station, block)] = lis
-            else:
-                block, station = route[i], route[i + 1]
-                sup = super_first[block]
-                if block == sup:
-                    r = at(station, block)
-                    lis = list(zip(r["MANBSLINENUMB"].to_list(), r["MANSTTNLINENUMB"].to_list()))
-                    if lis:
-                        rules[(block, station)] = lis
-                else:
-                    if station == sup.split("-")[1]:
-                        r = at(station, sup)
-                        lis = [(y, x) for (x, y) in zip(r["MANSTTNLINENUMB"].to_list(), r["MANBSLINENUMB"].to_list())]
-                    else:
-                        lis = [(x, x) for x in block_lines.get(sup, [])]
-                    rules[(block, station)] = lis
-    return rules
+    def _hold(self, name, node, values):
+        self.model.Add(self.entry[name][node] == int(values["Entry_Timings"][name][node]))
+        self.model.Add(self.exit[name][node] == int(values["Exit_Timings"][name][node]))
+        self.model.Add(self.line[name][node] == int(values["Line_Assigned"][name][node]))

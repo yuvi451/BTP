@@ -1,4 +1,4 @@
-"""Station and block tables of the network (was analyze_data.py): traffic, line counts, junctions, the
+"""Station and block tables of the network: traffic, line counts, junctions, the
 station/block graph and the train list per station that the segment cutter needs.
 
 Usage: python -m btp.tools.analyze [--route HWH-CSMT] [--data DIR]

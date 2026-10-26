@@ -1,6 +1,6 @@
 # The input data
 
-Six CRIS CSVs, in `data/` (or wherever `BTP_DATA_DIR` points). **Confidential**: so is everything derived from
+Six CRIS CSVs, in `data/` (or wherever `BTP_DATA_DIR` points). **Under NDA**: so is everything derived from
 them (`output/`, `results/`, solution tables, per-train reports). All three folders are gitignored; the tools and
 the pipeline log print counts only (`--verbose` adds per-train lines: do not share those logs). Nothing in the code
 writes into the data folder (`btp.config.guard_not_data_dir`).
@@ -14,7 +14,10 @@ writes into the data folder (`btp.config.guard_not_data_dir`).
 | `Blocksctn.csv` | block length `MANINTRDIST`, line count `MANNUMBLINES`, signalling `MAVSGNLTYPE` |
 | `Blocksctn_Line.csv` | per-line length (fallback block length), line numbering |
 
-## How the files behave (measured on the data, aggregates only)
+## How the files behave (aggregates only)
+
+Measured on the all-India version of these files (below); `python -m btp.tools.validate_data` measures any data
+folder.
 
 - Times are cumulative seconds from the start day (`MANWTTDAYOFRUN = MANWTTARVL // 86400 + 1` in every row).
 - The WTT run equals `MANRUNTIME + MANACCTIME + MANDECTIME + MANTRFCALWC + MANENGGALWC + MANCONSTRAINTTIME` in
@@ -31,7 +34,7 @@ writes into the data folder (`btp.config.guard_not_data_dir`).
 ## Handled on reading (`btp/problem/data.py`)
 
 - **Non-numeric train numbers** in the schedule (104 in the all-India file): their rows are dropped and the column
-  becomes integer. The model's filter drops such trains anyway; without this, a text column made it drop all.
+  becomes integer (the train filter would drop those trains anyway).
 - **`Train_Master.csv` not valid UTF-8**: undecodable bytes are replaced; its train column is always text.
 - Times that are whole numbers but stored as floats (one blank cell in a column does that) become integers; a
   blank or fractional minimum time is an error naming the column.
@@ -42,19 +45,24 @@ A train is scheduled if `Train_Master` has readable running days for it, its num
 9, it is at most 99999, and it does not visit a station of the slice twice. Each run is labelled `<number>_0`:
 a weekly pattern that the model repeats on every weekday the train runs (`Entry + weekday × 86400`).
 
-## What is in `data/` now
+## What is in `data/`
 
-Since 18 Oct `data/` holds the partner's **all-India dump**: 751,704 schedule rows, 10,005 trains, 9,012 stations;
-`Line_Connections_4.csv` has 97,922 rows and 7 columns (with `MACRECVSENDFLAG`). The documented results (1,211
-trains, the 15 Oct and 20 Oct timetables in `results/`) came from **our corridor extract** (99,611 connection
-rows, 5 columns), which is not in the folder. On the current file the corridor of
-`reference/segments_251_current.csv` has 1,556 trains touching it, of which 937 pass the filter.
+The HWH–CSMT **corridor extract**, the data `experiments/segments_251.csv` was cut from: 47,343 schedule rows,
+**1,211 trains, 318 stations**; `Line_Connections_4.csv` has 99,611 rows in 5 columns (a leading unnamed index
+column, no `MACRECVSENDFLAG`). The folder also holds `Train_Schedule.csv` (374,935 rows), which the code does
+not read.
 
-Differences the partner should know about (from the 20 Oct README, `reference/partner_drop_20-10/`):
-- in the full dump KPNA-NIA and NIA-KPNA have two parents (AKT-NIA / IBH4-NIA and NIA-AKT / NIA-IBH4); the IBH4
-  ones are not in Blocksctn; our extract has one parent each — which parent a code picks matters;
-- per-block train counts are close but not equal (e.g. R-SRWN 157 against 166); the counting rule (distinct
-  trains or runs, which train set) has to be agreed.
+## Kept outside the project
 
-`python -m btp.tools.validate_data [--route HWH-CSMT]` re-checks any data file against itself (every problem one
+- `~/Downloads/BTP_data_all_india_dump_18oct/`: the **all-India** version of the six files (751,704 schedule rows,
+  10,005 trains, 9,012 stations; `Line_Connections_4.csv` with 97,922 rows and 7 columns). To run on it, point
+  `BTP_DATA_DIR` at it or give an instance `data = "<folder>"` in `experiments/config.toml`. On it, the corridor
+  of `experiments/segments_251.csv` has 1,556 trains touching it, of which 937 pass the filter. Two differences
+  from the extract matter: KPNA-NIA and NIA-KPNA have two parents each there (AKT-NIA / IBH4-NIA, NIA-AKT /
+  NIA-IBH4; the IBH4 ones are not in Blocksctn), one each in the extract; and per-block train counts differ
+  slightly (e.g. R-SRWN 157 against 166).
+- `~/Downloads/BTP_results_before_21oct/`: timetables made with earlier versions of the code, kept out of
+  `results/` so that `python -m btp.compare` only ranks runs of the current code.
+
+`python -m btp.tools.validate_data [--route HWH-CSMT]` re-checks any data folder against itself (every problem one
 row, with its reason, in `output/reports/`).

@@ -1,9 +1,7 @@
-"""Per-train dictionaries the CP-SAT model is built from (was data_preprocessing.Data_Preparation).
+"""Per-train dictionaries and allowed line pairs the CP-SAT model is built from.
 
-Only what the model reads is computed; every value is built exactly as the original did (same source columns,
-same first-row-wins rules, same dict insertion order), but from lookups made once instead of a DataFrame scan
-per train and per block. Unused outputs of the original (priorities, distances, platforms, travel times, line
-counts, the Connections.csv dump) are gone.
+Where a table has several rows for one key, the first row wins. The no-overlap rule covers every line a
+connection pair names at a node, not only lines 1..N of its line count (widen_valid_lines).
 """
 import logging
 from dataclasses import dataclass, field
@@ -21,9 +19,8 @@ class Prepared:
     route: dict = field(default_factory=dict)             # number -> stations in route order
     block_route: dict = field(default_factory=dict)       # number -> blocks (unique, last dropped)
     starting_time: dict = field(default_factory=dict)     # number -> first MANWTTARVL
-    stopping_time: dict = field(default_factory=dict)     # number -> {station: WTT dwell}
-    stopping_time_new: dict = field(default_factory=dict)  # number -> {station: required halt}
-    min_travel_time: dict = field(default_factory=dict)   # number -> {block: MANRUNTIME}
+    min_halt: dict = field(default_factory=dict)          # number -> {station: required halt}
+    min_run: dict = field(default_factory=dict)           # number -> {block: MANRUNTIME}
     block_length: dict = field(default_factory=dict)      # block -> length (km)
     super_block_section: dict = field(default_factory=dict)  # block -> super block (first train to name it wins)
     valid: dict = field(default_factory=dict)             # station -> {block: [(line, line)]}
@@ -31,25 +28,13 @@ class Prepared:
     day_movement: dict = field(default_factory=dict)      # number -> [7 x 0/1]
 
 
-class _Rows:
-    """Cached row groups of a table, in file order, so a filter is done once per key instead of per use."""
-
-    def __init__(self, df, keys):
-        self.groups = {k: g for k, g in df.groupby(keys, sort=False)}
-        self.empty = df.iloc[0:0]
-
-    def __call__(self, key):
-        return self.groups.get(key, self.empty)
-
-
-def prepare(runs: list, schedule: pd.DataFrame, selection, data, fix_valid_lines: bool = False) -> Prepared:
+def prepare(runs: list, schedule: pd.DataFrame, selection, data) -> Prepared:
     """Build the model's dictionaries for `runs` [(number, day)] from a schedule slice.
 
     runs        the model's runs, in model order; trains the filter did not keep are left out
-    schedule    the slice (as re-read from CSV, see solver.read_back)
+    schedule    the slice: schedule rows at the stations being solved
     selection   select_trains() of the same slice
     data        ProblemData (master, station lines, connections, blocks, block lines)
-    fix_valid_lines  BTP_FIX_VALID_LINES of the 20 Oct drop: also protect every line named in a connection pair
     """
     p = Prepared()
     kept = {number for number, _ in selection.runs}
@@ -61,15 +46,15 @@ def prepare(runs: list, schedule: pd.DataFrame, selection, data, fix_valid_lines
     section_length = blocks["MANINTRDIST"].to_dict()
     line_count = blocks["MANNUMBLINES"].to_dict()
     line_length = data.block_lines.drop_duplicates("MAVBLCKSCTN").set_index("MAVBLCKSCTN")["MANLINELENGTH"].to_dict()
-    lines_at = _Rows(data.connections, ["MAVSTTNCODE", "MAVBLCKSCTN"])
+    groups = dict(tuple(data.connections.groupby(["MAVSTTNCODE", "MAVBLCKSCTN"], sort=False)))
+    lines_at = lambda key: groups.get(key, data.connections.iloc[0:0])     # rows of one (station, block), file order
     station_line_count = data.station_lines.groupby("MAVSTTNCODE")["MAVLINENUMB"].nunique()
 
     for train in p.trains:
         _per_train(p, train, by_train[train], first_days, section_length, line_length, selection)
     for train in p.trains:
         _lines_and_connections(p, train, line_count, station_line_count, lines_at)
-    if fix_valid_lines:
-        widen_valid_lines(p)
+    widen_valid_lines(p)
     return p
 
 
@@ -86,20 +71,18 @@ def _per_train(p, train, rows, first_days, section_length, line_length, selectio
     p.route[train] = rows["MAVSTTNCODE"].to_list()
     p.block_route[train] = rows["MAVBLCKSCTN"].unique()[:-1]
     p.starting_time[train] = whole_seconds(selection.start_time[train], "MANWTTARVL", train)
-    dwell = (rows["MANWTTDPRT"] - rows["MANWTTARVL"]).values
-    p.stopping_time[train] = {i: whole_seconds(j, "MANWTTDPRT - MANWTTARVL", train) for i, j in zip(p.route[train], dwell)}
     halts = {i: whole_seconds(j, "MANCSTPGTIME", train) for i, j in zip(p.route[train], rows["MANCSTPGTIME"].values)}
     for station, rev, crew, loco in zip(list(halts), rows["MACRVSLSTTN"].to_list(), rows["MACCREWCHNG"].to_list(),
                                         rows["MACLOCOCHANGE"].to_list()):
         halts[station] = required_halt(halts[station], rev, crew, loco)
-    p.stopping_time_new[train] = halts
+    p.min_halt[train] = halts
 
     first_row = rows.drop_duplicates("MAVBLCKSCTN").set_index("MAVBLCKSCTN")
     runtime, coa = first_row["MANRUNTIME"].to_dict(), first_row["MAVCOABLCKSCTN"].to_dict()
-    p.min_travel_time[train] = {}
+    p.min_run[train] = {}
     for block in p.block_route[train]:
         p.block_length[block] = _length(block, section_length, line_length)
-        p.min_travel_time[train][block] = whole_seconds(runtime[block], "MANRUNTIME", train)
+        p.min_run[train][block] = whole_seconds(runtime[block], "MANRUNTIME", train)
     for block in p.block_route[train]:
         if not pd.isna(block) and block not in p.super_block_section:
             p.super_block_section[block] = coa[block]
@@ -146,8 +129,7 @@ def _lines_and_connections(p, train, line_count, station_line_count, lines_at):
                 valid[station][prev_block] = _same_line(lines_at((psup.split("-")[0], psup)))
         prev_block = block
     if route:
-        #The last station keeps the pairs of the last block's FIRST station, un-flipped (the model's fallback);
-        #the original re-assigned this on every step of the loop, which ends in the same value.
+        #The last station keeps the pairs of the last block's FIRST station, un-flipped (the model's fallback).
         last_station, last_block = p.route[train][-1], route[-1][1]
         sup = p.super_block_section[last_block]
         valid.setdefault(last_station, {})[last_block] = _pairs(lines_at((sup.split("-")[0], sup)))
@@ -162,8 +144,9 @@ def _same_line(rows):
 
 
 def widen_valid_lines(p: Prepared) -> None:
-    """BTP_FIX_VALID_LINES: the no-overlap rule is built only for valid_lines[node] (1..N), but the solver may
-    choose any line named in a connection pair; add those lines (the old list is kept)."""
+    """valid_lines[node] starts as 1..N (N = the node's line count), but lines are numbered above N at some nodes
+    and the solver may choose any line a connection pair names; add those lines so the no-overlap rule covers
+    every line a run can be on."""
     extra = {}
     for station, blocks_of in p.valid.items():
         for block, pairs in blocks_of.items():
@@ -181,4 +164,63 @@ def widen_valid_lines(p: Prepared) -> None:
             if merged != list(p.valid_lines[node]):
                 widened += 1
                 p.valid_lines[node] = merged
-    log.info("fix_valid_lines: no-overlap lines widened at %d nodes", widened)
+    log.info("no-overlap lines widened at %d nodes", widened)
+
+
+def connection_rules(prep, runs, schedule, connections):
+    """Allowed line pairs per consecutive node pair, keyed (station, block) or (block, station).
+
+    Starts from the station-side pairs of prepare() and then re-reads Line_Connections directly for every pair on
+    the runs' routes, including the super-block rules and the un-flipped last-station fallback where no direct
+    rule exists."""
+    rules = {}
+    for station, by_block in prep.valid.items():
+        for block, pairs in by_block.items():
+            rules[(station, block) if station == block.split("-")[0] else (block, station)] = pairs
+
+    super_first = schedule.drop_duplicates("MAVBLCKSCTN").set_index("MAVBLCKSCTN")["MAVCOABLCKSCTN"].to_dict()
+    rows = {k: g for k, g in connections.groupby(["MAVSTTNCODE", "MAVBLCKSCTN"], sort=False)}
+    block_lines = {b: g["MANBSLINENUMB"].unique().tolist() for b, g in connections.groupby("MAVBLCKSCTN", sort=False)}
+    none = connections.iloc[0:0]
+
+    def at(station, block):
+        return rows.get((station, block), none)
+
+    for train, _ in runs:
+        stations, blocks = prep.route[train], prep.block_route[train]
+        route = []
+        for i in range(len(stations) - 1):
+            route += [stations[i], blocks[i]]
+        route.append(stations[-1])
+        for i in range(len(route) - 1):
+            if i % 2 == 0:
+                station, block = route[i], route[i + 1]
+                sup = super_first[block]
+                if block == sup:
+                    r = at(station, block)
+                    lis = list(zip(r["MANSTTNLINENUMB"].to_list(), r["MANBSLINENUMB"].to_list()))
+                    if lis:
+                        rules[(station, block)] = lis
+                else:
+                    if station == sup.split("-")[0]:
+                        r = at(station, sup)
+                        lis = list(zip(r["MANSTTNLINENUMB"].to_list(), r["MANBSLINENUMB"].to_list()))
+                    else:
+                        lis = [(x, x) for x in block_lines.get(sup, [])]
+                    rules[(station, block)] = lis
+            else:
+                block, station = route[i], route[i + 1]
+                sup = super_first[block]
+                if block == sup:
+                    r = at(station, block)
+                    lis = list(zip(r["MANBSLINENUMB"].to_list(), r["MANSTTNLINENUMB"].to_list()))
+                    if lis:
+                        rules[(block, station)] = lis
+                else:
+                    if station == sup.split("-")[1]:
+                        r = at(station, sup)
+                        lis = [(y, x) for (x, y) in zip(r["MANSTTNLINENUMB"].to_list(), r["MANBSLINENUMB"].to_list())]
+                    else:
+                        lis = [(x, x) for x in block_lines.get(sup, [])]
+                    rules[(block, station)] = lis
+    return rules

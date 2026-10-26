@@ -1,75 +1,61 @@
-# What is not done, and what we would do next
+# Open issues and next steps
 
 ## Needs a decision
 
-**1. Turn the two 20 Oct fixes on by default?** Both are approach options, off by default so that the default
-reproduces the 15 Oct behaviour; the variant `directional_v2` in `experiments/config.toml` has both on.
-- `fix_valid_lines` — the line-numbering gap of the original model (22 of the 24 conflicts of the 15 Oct
-  result). The no-overlap rule covered only lines `1 … N` (N a line-count column), but some lines are numbered
-  above N (block SLOR–TGP: N = 2, lines 1 and 3; also SNI–TGP, TGP, SNI, KRI). The option also protects every
-  line named in a connection pair. It changes the original formulation.
-- `obstacles` — the seam (2 of the 24: BSL line 11, KGP line 7): a block-less train already decided by another
-  segment is held as a fixed obstacle in the segment that dropped it.
-With both on, the 20 Oct full run had 0 conflicts (16,258,757 s; the 1.19 % improvement over 15 Oct is not
-explained yet: that run also gave the hard segments 90 minutes instead of 30).
+**How to read a connection with no direct rule.** Where Line_Connections has no row for a (station, block) pair,
+the model uses the pairs of the block's first station, un-flipped, at a train's last station. Which orientation
+is physically right is unknown. `python -m btp.tools.check` reports pairs accepted only under this reading
+separately. The same fallback pairs also decide which lines the no-overlap rule covers at that station.
 
-**2. How to read a connection with no direct rule.** Where the data has no row for a (station, block) pair, the
-original model keeps the first station's pairs and applies them un-flipped, at a train's last station. Which
-orientation is physically right is unknown. `btp.tools.check_rules` reports these cases separately. The same
-fallback pairs also feed `fix_valid_lines` (a station can get a line number from the block's first station).
+## Needs a run on the real data
 
-**3. Which data file is canonical.** `data/` now holds the partner's all-India dump (10,005 trains; on it the
-corridor has about 937 schedulable trains, not the documented 1,211). The documented results came from our own
-corridor extract, which is not in the folder. See `docs/DATA.md`.
+The current code has been verified on the synthetic data only. Run, in this order:
+1. `python -m btp.run --approach monolithic --approach directional --instance hwh_0_2` (minutes): the first
+   real-data check of the current code.
+2. `--instance hwh_0_19` (about 1 h per approach): decomposition against the one-model optimum on a stretch where
+   both finish, and the solve times of the current model.
+3. `--instance hwh_full` with a `tag` (many hours): the reference total for the whole corridor.
 
 ## Known limits
 
-- **No optimality gap for the whole corridor.** No one-piece solve and no lower bound exist for it. Quality is
-  argued from smaller stretches where a reference exists (0-19: 1.27 % above the one-piece optimum).
-- **Twelve dense segments end "feasible", not near-optimal.** They sit around the busiest stations (BSL, BDI, JL,
-  MMR, NI, NGP, GO …), place about 145 trains each (a typical segment about 70), and in neighbouring pairs.
-  Segment 179 is the loosest, about 40 % above its own bound.
-- **A train that revisits a station** (a reversal) cannot be represented: the model keys nodes by name. Such a
-  train is now left out of any solve in which the revisit falls (the original crashed there); elsewhere it is
-  scheduled as before. Train 18114 is such a case.
-- **The start window is ±600 s** (the original value). The literature lab's file used ±900 s (`flex_window`).
-- **The model's redundant structures** (halt indicators, a presence literal per running day, the pairwise
-  `LineVars` block, see `btp/problem/model.py`) are kept so the models stay identical to the original; removing
-  them should be a large speed-up but may change which optimal timetable CP-SAT returns.
+- **No optimality gap for the whole corridor.** No one-model solve and no lower bound exist for it. Quality is
+  measured on stretches where the monolithic solve finishes (`gap_to_best_pct` on `hwh_0_19`).
+- **The densest segments** (around BSL, BDI, JL, MMR, NI, NGP, GO; about 145 trains against a typical 70) are
+  where solves end "feasible" rather than near-optimal within the time limit.
+- **A train that revisits a station** (a reversal) cannot be represented: the model keys nodes by station name.
+  It is left out of any solve in which the revisit falls.
+- **The start window is ±600 s** (`flex_window`).
+- **Several optimal timetables.** A segment often has more than one optimal answer; which one CP-SAT returns
+  depends on the exact model, and in the directional method it changes what the following segments are pinned
+  to. Any change to the model can therefore move the corridor total in either direction even though every single
+  solve is as good as before.
 
 ## Speed
 
-Measured on one laptop core before the refactor: about 18 hours for the whole corridor, of which about 11 hours
-is the solver (73 % of that in 12 segments) and about 7.5 hours set-up repeated for every segment (median 35 s).
-The refactor removed most of the set-up: the input files are read once, the per-train and per-pair DataFrame
-scans are lookups, a slice is read once instead of six times, nothing is written per solve. It has not been
-re-timed on the full corridor.
+The last whole-corridor runs took on the order of 18 hours on one laptop core, most of it in a dozen dense
+segments. The current model is about 3× smaller in variables and 2× in constraints than the one those runs used;
+its real-data solve times are not measured yet (step 2 above).
 
-| Idea | Expected effect | Status |
+| Idea | Expected effect | How |
 |---|---|---|
-| Stop each solve at 10 minutes | solver time 10.9 h → about 4.8 h, for about 0.2 % longer journeys | estimated from the solver logs, not run (`--time-limit 600`) |
-| More solver workers (the code uses 1; the machine has 16) | helps mainly the 12 hard segments | not tested (`workers` in `[settings]`; not deterministic above 1) |
-| Give the solver a starting solution | the hardest segment took 23 min to find its first solution | not tested |
-| Drop the redundant model structures | smaller models | needs the decision above |
+| Stop each solve at 10 minutes | most of the solver time goes; journeys about 0.2 % longer (estimated) | `--time-limit 600` |
+| More CP-SAT workers | helps mainly the dense segments; results no longer deterministic | `workers` in `[settings]` |
+| Start each solve from the railway's own timetable as a hint | faster first solutions in the dense segments | a new approach |
 
 ## Research directions
 
-- **Longer overlap (2 and 3 blocks)** on segments 0–19, where a near-optimal one-piece answer exists to measure
-  against. If the gap shrinks, that is a clean, quantified result.
-- **Repair at the seams:** after stitching, free the trains near a seam and re-solve only those, keeping the
+- **Longer overlap (2 and 3 blocks)** on `hwh_0_19`, measured against the monolithic optimum.
+- **Repair at the seams:** after stitching, free the trains near each seam and re-solve only those, keeping the
   change only if the total drops (large-neighbourhood search).
 - **A master problem with feedback to earlier segments**, as in Leutwiler and Corman (2022) and Lamorgese and
-  Mannino (2015). We built the "fix shared values and solve" half; the master that re-decides the boundary values
-  and learns from infeasible subproblems is the principled version. It is also a lot of work.
+  Mannino (2015): re-decide the boundary values and learn from infeasible subproblems.
 - **Cutting by time windows** as well as by place, for the densest stretches (the worked example in
   `docs/ADDING_AN_APPROACH.md` is a first sketch).
 
-Each of these is a new file in `btp/approaches/` (see `docs/ADDING_AN_APPROACH.md`).
+Each of these is a new file in `btp/approaches/`.
 
-## Things we would not do
+## What not to do
 
 - Relax the boundary pin to a ± window: the two segments would disagree about the same train and the stitched
-  table becomes inconsistent.
-- Quote the "nothing found in 100 minutes" result as "impossible". It means nothing was found in that time.
-- Treat the small baseline table as a capacity estimate: those trains are spread thinly over 318 stations; a real
-  300-train section is far harder.
+  table would be inconsistent.
+- Read a solve that found nothing within its time limit (status UNKNOWN) as "impossible".

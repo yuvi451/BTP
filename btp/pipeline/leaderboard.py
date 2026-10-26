@@ -51,24 +51,3 @@ def to_markdown(df):
     lines += ["| " + " | ".join(cell(v) for v in row) + " |" for row in df.itertuples(index=False)]
     return "\n".join(lines) + "\n"
 
-
-def plot(df, folder):
-    """Objective and runtime per instance and approach, as PNG files. Returns the paths written."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    paths = []
-    ok = df[df["status"] == "ok"]
-    for metric, label in (("objective", "total journey time (s)"), ("runtime_s", "runtime (s)")):
-        if ok.empty:
-            break
-        table = ok.pivot_table(index="instance", columns="approach", values=metric)
-        ax = table.plot.bar(figsize=(max(6, 1.5 * len(table)), 4), rot=0)
-        ax.set_ylabel(label)
-        ax.set_title(f"{metric} by instance and approach")
-        path = os.path.join(folder, f"leaderboard_{metric}.png")
-        plt.tight_layout()
-        plt.savefig(path, dpi=120)
-        plt.close()
-        paths.append(path)
-    return paths

@@ -1,7 +1,0 @@
-our timetable: directional_combined_0_4_<ts>.xlsx
-rows written: 54 | trains: 10 | columns: 27 (25 of the railway's + STATION_LINE, BLOCK_LINE)
-rows with no match in our timetable (left as the railway's values): 0
-rows where the last station has no next station (kept the railway's offset): 10
-rows whose day-of-run changed: 1
-rows with no block line (last station of a trip): 10
-saved: timetable_original_format_<ts>.csv (0.0 MB)

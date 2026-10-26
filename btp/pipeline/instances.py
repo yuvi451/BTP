@@ -5,7 +5,7 @@ Two kinds, chosen by the keys of an [instances.<name>] table in the config:
             stations = the segments start..end with their one-block overlap; trains = every train the
             decomposition schedules there (so a one-model solve and the decomposition solve the same problem)
   route     {route = "HWH-CSMT"}
-            stations = the corridor traced from trains 12261/12262 (the original main()); trains = all of them
+            stations = the corridor traced from reference trains 12261/12262; trains = all of them
 Optional in either: data = "<folder>" (default: the data folder of the run).
 """
 import os

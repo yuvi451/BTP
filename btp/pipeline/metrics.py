@@ -7,7 +7,7 @@ only `best_bound` is used, and only to show a gap when the approach says it solv
 from btp.problem.checks import RuleTables, check_rules, check_structure, origins
 from btp.problem.filtering import select_trains
 from btp.problem.rules import running_days, train_number
-from btp.problem.solver import model_runs, read_back
+from btp.problem.solver import model_runs
 from btp.problem.timetable import COLUMNS, journeys
 
 #Counts that make a timetable infeasible (each is 0 in a valid timetable).
@@ -19,23 +19,17 @@ VIOLATION_KEYS = ("disagreeing_duplicates", "pattern_breaks", "continuity_breaks
 def expected_routes(instance):
     """train number -> the set of nodes a valid timetable must give it on this instance: the stations of its
     schedule rows in scope and its blocks (unique, the last one dropped), exactly the nodes a one-model solve of
-    the instance has. Trains the model's filter always drops (numbers starting with 3, ...) are not expected;
-    with settings.train_cap only the runs the cap keeps are."""
+    the instance has. Trains the model's filter always drops (numbers starting with 3, ...) are not expected."""
     if getattr(instance, "_expected", None) is None:
-        rows = read_back(instance.schedule_rows())
+        rows = instance.schedule_rows()
         selection = select_trains(rows, instance.data.master)
-        trains = {int(n) for n, _ in model_runs(selection, instance.settings.train_cap)}
+        trains = {int(n) for n, _ in model_runs(selection)}
         routes = {}
         for number, g in rows[rows["MAVTRAINNUMBER"].isin(trains)].groupby("MAVTRAINNUMBER", sort=False):
             blocks = [b for b in g["MAVBLCKSCTN"].unique()[:-1] if isinstance(b, str)]
             routes[int(number)] = set(g["MAVSTTNCODE"]) | set(blocks)
         instance._expected = routes
     return instance._expected
-
-
-def expected_trains(instance):
-    """Train numbers a valid timetable of this instance must contain (see expected_routes)."""
-    return set(expected_routes(instance))
 
 
 def node_coverage(table, routes):
@@ -64,7 +58,7 @@ def evaluate(instance, table, info=None):
     routes = expected_routes(instance)
     expected = set(routes)
     scheduled = {train_number(t) for t in table["Train"].astype(str).unique()}
-    structure = check_structure(table, running_days(data.master), ("weekly",), origins(data.schedule),
+    structure = check_structure(table, running_days(data.master), origins(data.schedule),
                                 instance.settings.flex_window)
     rules = check_rules(table, RuleTables(data.schedule, data.connections, data.blocks, data.block_lines, scheduled))
     counts = {k: int(structure[k]) for k in ("disagreeing_duplicates", "pattern_breaks", "continuity_breaks",

@@ -1,19 +1,16 @@
-"""One model: the whole instance as a single CP-SAT model (the original method).
+"""One model: the whole instance as a single CP-SAT model.
 
-On a `route` instance this is the original main() (whole corridor; with settings.train_cap = 700 exactly the
-original default); on a `segments` instance it is run_monolithic_stretch.py, the reference the decomposition is
-compared against. Its best bound is a valid lower bound for the instance.
+The reference the decomposition is compared against: on a `segments` instance it solves exactly the trains and
+stations the decomposition solves; on a `route` instance, every train of the corridor. Its best bound is a valid
+lower bound for the instance (reported as gap_to_bound_pct).
 """
 from btp.approaches import Solution
 from btp.problem.solver import solve_slice
 from btp.problem.timetable import result_to_frame
 
-DEFAULTS = {"fix_valid_lines": False}    # protect every line named in a connection pair (20 Oct switch)
-
 
 def solve(instance, params):
-    result, stats = solve_slice(instance.schedule_rows(), instance.data, instance.settings,
-                                fix_valid_lines=params["fix_valid_lines"])
+    result, stats = solve_slice(instance.schedule_rows(), instance.data, instance.settings)
     table = result_to_frame(result)
     table.insert(0, "Direction", "M")
     table.insert(0, "Segment", -1)

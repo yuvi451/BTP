@@ -1,5 +1,5 @@
-"""Which train is decided in which segment, and the per-segment allowance counter (was the planning half of
-run_directional_pipeline.py). See docs/MATHS.md §3 for the rules in formula form.
+"""Which train is decided in which segment, and the per-segment allowance counter. See docs/MATHS.md §3 for the
+rules in formula form.
 
 Pass A = trains running with increasing trunk order, segments solved 0, 1, 2, ...; pass B = the others,
 segments solved in reverse. A train's home is the lowest segment it touches (A) / the highest segment owning one
@@ -53,7 +53,7 @@ def route_pairs(schedule, stations):
 
 
 def build_assignment(schedule, segments, extended, start, end):
-    """Assignment of the trains touching segments start..end (segments = original lists, extended = with
+    """Assignment of the trains touching segments start..end (segments = without overlap, extended = with
     overlap)."""
     owner_a, owner_b = {}, {}
     for k in range(start, end + 1):
@@ -66,9 +66,7 @@ def build_assignment(schedule, segments, extended, start, end):
     for stations in segments:
         for s in stations:
             position.setdefault(s, len(position))
-    #Direction from the first and last CORRIDOR station of each train. (The original used the train's first and
-    #last station in the whole file, which on a file with full routes put both ends of most trains at position 0
-    #and called them all "with the chain"; on a corridor-only extract the two are the same.)
+    #Direction from the first and last CORRIDOR station of each train (a route may run beyond the corridor).
     grouped = schedule[schedule["MAVSTTNCODE"].isin(position)].groupby("MAVTRAINNUMBER")["MAVSTTNCODE"]
     firsts, lasts, stations_of = grouped.first(), grouped.last(), grouped.apply(set)
 

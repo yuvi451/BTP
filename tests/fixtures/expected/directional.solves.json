@@ -1,0 +1,52 @@
+[
+ {
+  "model_sha256": "d5ad8ad2fb4db7288138e4151a5c608a5fdd99d3ea8eef74814b7af7631c7028",
+  "objective": 4914.0,
+  "status": "OPTIMAL"
+ },
+ {
+  "model_sha256": "b7e8575949c8c7b9c3fa13adb251b0a7f5ee3d1ddfefe35c6b87bd12ba75759c",
+  "objective": 4682.0,
+  "status": "OPTIMAL"
+ },
+ {
+  "model_sha256": "d8d1860566e36b96eca8401e54d2014b51d41193c57342f482c4368db244ffb3",
+  "objective": 3997.0,
+  "status": "OPTIMAL"
+ },
+ {
+  "model_sha256": "38483cf1c373ccc876b21762b33ef9e7ed2a4794a80f8791aced311331129140",
+  "objective": 3957.0,
+  "status": "OPTIMAL"
+ },
+ {
+  "model_sha256": "488dabe8d85584c44d259e01cabb3a5f7fb3ffe7f1bc1d1db35ce23b97d91944",
+  "objective": 2469.0,
+  "status": "OPTIMAL"
+ },
+ {
+  "model_sha256": "5c669718471053668affbc0199a80780d2852a281e295863d87970370782ba3c",
+  "objective": 5449.0,
+  "status": "OPTIMAL"
+ },
+ {
+  "model_sha256": "6fe04a70b985342b35b85335349c88d1310eaa1d0b911f4156ba458134fdbc6a",
+  "objective": 9048.0,
+  "status": "OPTIMAL"
+ },
+ {
+  "model_sha256": "bde0977b449d37da2684635ac9b5e58dc79a14c8f25c5531a79e07a3a2613c61",
+  "objective": 9164.0,
+  "status": "OPTIMAL"
+ },
+ {
+  "model_sha256": "40909b5cc6d994227d3acfe163f013e188d506f03feebfb69f9a166f9b642b51",
+  "objective": 14980.0,
+  "status": "OPTIMAL"
+ },
+ {
+  "model_sha256": "8bdea63bb93cdee0f4d1084a61eed04de0c812087eb5ccfb70ac9574355c21bf",
+  "objective": 16413.0,
+  "status": "OPTIMAL"
+ }
+]

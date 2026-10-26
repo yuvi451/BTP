@@ -1,4 +1,4 @@
-"""Network statistics from the working timetable (was analyze_data.py), and the corridor's station set.
+"""Network statistics from the working timetable, and the corridor's station set.
 
 Per station: visits, distinct trains, line count, block degree (distinct physical blocks touching it; > 2 means a
 junction), and the list of trains (the segment cutter needs the sets, since counts cannot be unioned). Per block:
@@ -8,7 +8,7 @@ import pandas as pd
 
 from btp.problem.rules import canonical
 
-#The two reference trains whose real routes bracket the corridor's stations (the original main() logic).
+#The two reference trains whose real routes bracket the corridor's stations.
 REFERENCE_TRAINS = (12261, 12262)
 
 

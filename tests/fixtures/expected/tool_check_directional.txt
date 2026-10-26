@@ -1,0 +1,10 @@
+Rows read: 98   runs: 10   distinct trains: 10   nodes: 22
+[1] duplicate (train, node) rows: 0; disagreeing: 0
+[2] trains whose nodes do not alternate station/block: 0
+[3] continuity breaks (exit != next entry): 0; negative durations: 0
+[4] line groups checked: 24; OVERLAPS: 0; zero-length stops inside another run: 0; overlaps between two days of the same train: 0
+[5] start window +/-600s: applies to 10 runs whose first row is the true origin; outside the window: 0; largest deviation: 600s
+[6] dwell:       54 station visits tested, 0 without a schedule entry; VIOLATIONS: 0
+[7] running:     44 blocks tested, 0 without a run time; VIOLATIONS: 0
+[8] connections: 88 node pairs tested, 0 with no rule found; VIOLATIONS: 0
+VERDICT: feasible

@@ -11,8 +11,8 @@ Only counts are printed. Nothing is written to data/.
 Severity
     ERROR  the data contradicts itself or the infrastructure (e.g. a block code that does not join the two stations
            it sits between, a run faster than its minimum running time, more trains at once than lines exist)
-    MODEL  the data is consistent, but the original model would mishandle it or could not reproduce the WTT
-           (e.g. a line number above the line count the model protects, a run below the model's own allowances)
+    MODEL  the data is consistent, but the model handles it in a way worth knowing or cannot reproduce the WTT
+           (e.g. a train left out because it revisits a station, a run below the model's own allowances)
     INFO   worth knowing, not wrong (unknown flag codes, routes that continue beyond the file, trains filtered out)
 
 How the files refer to lines (established on this data, see docs/DATA.md):
@@ -23,10 +23,10 @@ How the files refer to lines (established on this data, see docs/DATA.md):
 Checks
     Train_Master   days-of-service format, duplicates, schedule trains missing from it
     Blocksctn      length / line count blank or invalid, conflicting between the two directions, vs Blocksctn_Line
-    Station_Line   line numbers invalid, duplicated, or not numbered 1..N (the model only protects 1..N),
-                   duplicated line names
+    Station_Line   line numbers invalid, duplicated, or not numbered 1..N, duplicated line names
     Line_Conn.     station/block unknown, station not an end of the block, station line unknown or above N,
-                   block line unknown or above MANNUMBLINES
+                   block line unknown or above MANNUMBLINES (lines above N are covered by the no-overlap rule
+                   through the connection pairs; reported as INFO)
     Schedule rows  block code vs the two stations around it, missing blocks, repeated stations / blocks,
                    super block missing / conflicting / unknown, times missing or going backwards,
                    next-arrival field vs next row, dwell == MANSTPGTIME, dwell vs MANCSTPGTIME and the model's
@@ -57,11 +57,12 @@ import pandas as pd
 
 from btp import config
 from btp.decomposition.analysis import REFERENCE_TRAINS, stations_for_route
-from btp.problem.rules import FLAG_MIN_HALT as FLAG_MIN, allowed_pairs, canonical, needs_fallback
+from btp.problem.model import MAX_NODE_TIME as NODE_CAP    # no station or block visit can last longer
+from btp.problem.rules import FLAG_MIN_HALT as FLAG_MIN
+from btp.problem.rules import (DAY, WEEK, allowance_step, allowed_pairs, block_length_lookup, canonical, needs_fallback,
+                               reverse)
 from btp.tools.common import data_path
 
-WEEK, DAY = 604800, 86400
-NODE_CAP = 14400                      # the model's Duration domain: no station or block visit can last longer
 RUN_PARTS = ["MANACCTIME", "MANDECTIME", "MANTRFCALWC", "MANENGGALWC", "MANCONSTRAINTTIME"]
 COLUMNS = ["severity", "check", "train", "row_in_route", "station", "block", "line", "value", "expected", "reason"]
 
@@ -97,10 +98,6 @@ def blank(x):
     return x is None or (isinstance(x, float) and x != x) or str(x).strip() == ""
 
 
-def reverse(block):
-    return "-".join(str(block).split("-")[::-1])
-
-
 def differ(a, b):
     return abs(a - b) > max(0.05, LENGTH_TOL * max(abs(a), abs(b)))
 
@@ -131,8 +128,8 @@ def read(path, name, required):
     except UnicodeDecodeError:
         bad_lines = sorted({raw.count(b"\n", 0, e.start) + 1 for e in _decode_errors(raw)})
         add("ERROR", "file_encoding", f"{name} is not valid UTF-8 ({len(bad_lines)} lines with undecodable bytes, e.g. "
-            f"Windows-1252 dashes); pandas' default read, used by filtering_trains.py and the model, crashes on it. "
-            f"Read here with those bytes replaced", value=f"file lines {bad_lines[:50]}", expected="UTF-8")
+            f"Windows-1252 dashes); pandas' default read crashes on it. btp reads it, and so does this check, with "
+            f"those bytes replaced", value=f"file lines {bad_lines[:50]}", expected="UTF-8")
         df = pd.read_csv(path, low_memory=False, encoding_errors="replace")
     missing = [c for c in required if c not in df.columns]
     if missing:
@@ -178,8 +175,8 @@ def check_blocks(bs, bsl):
                 "the model uses the first", block=b, value=sorted(ns))
         d0, n0 = num(g["MANINTRDIST"].iloc[0]), num(g["MANNUMBLINES"].iloc[0])
         if d0 is None or d0 <= 0:
-            add("ERROR", "block_length_invalid", "MANINTRDIST is blank or <= 0 (blank crashes the model's allowance "
-                "calculation, 0 gives the block no allowance)", block=b, value=g["MANINTRDIST"].iloc[0])
+            add("ERROR", "block_length_invalid", "MANINTRDIST is blank or <= 0 (the model then takes the "
+                "Blocksctn_Line length or 0, which gives the block no allowance)", block=b, value=g["MANINTRDIST"].iloc[0])
         if not (is_int(n0) and n0 >= 1):
             add("ERROR", "block_lines_invalid", "MANNUMBLINES is blank, fractional or < 1: the block has no line the "
                 "model can protect", block=b, value=g["MANNUMBLINES"].iloc[0])
@@ -198,10 +195,9 @@ def check_blocks(bs, bsl):
                 add("ERROR", "block_directions_length", f"{b} and {r} are the same physical track but have different "
                     f"lengths", block=b, value=length[b], expected=length[r])
 
-    alt, names = {}, {}
+    names = {}
     seq = "MANSEQNUMB" if "MANSEQNUMB" in bsl.columns else None
     for b, g in bsl.groupby("MAVBLCKSCTN", sort=False):
-        alt[b] = num(g["MANLINELENGTH"].iloc[0])
         line_lengths = {v for v in map(num, g["MANLINELENGTH"]) if v is not None}
         if length.get(b) and line_lengths and all(differ(v, length[b]) for v in line_lengths):
             add("ERROR", "block_length_files_disagree", "no line length in Blocksctn_Line matches MANINTRDIST in "
@@ -216,17 +212,15 @@ def check_blocks(bs, bsl):
                     f"MANNUMBLINES = {n}", block=b, line=got, expected=n)
             outside = [x for x in got if not 1 <= x <= n]
             if outside:
-                add("MODEL", "block_line_numbering", f"Blocksctn_Line numbers lines outside 1..{n}; the model only "
-                    f"protects 1..MANNUMBLINES, so these can be double-booked", block=b, line=outside)
+                add("INFO", "block_line_numbering", f"Blocksctn_Line numbers lines outside 1..{n}; the no-overlap "
+                    f"rule covers them where a connection pair names them", block=b, line=outside)
         if "MAVLINENUMB" in g.columns:
             names[b] = {key(nm): int(num(sq)) for nm, sq in zip(g["MAVLINENUMB"], g[seq])
                         if not blank(nm) and is_int(num(sq))}
 
-    def model_length(block):
-        """Exactly as data_preprocessing: Blocksctn first row, else Blocksctn_Line first row, else 0."""
-        if block in length:
-            return length[block] or 0.0
-        return alt.get(block) or 0.0
+    #The model's own lookup; unparseable lengths count as blank (0) instead of stopping the validation.
+    numeric = lambda df, col: df.assign(**{col: pd.to_numeric(df[col], errors="coerce")})
+    model_length = block_length_lookup(numeric(bs, "MANINTRDIST"), numeric(bsl, "MANLINELENGTH"))
     return lines, length, model_length, signal, names
 
 
@@ -264,8 +258,8 @@ def check_station_lines(sl):
         above = [x for x in got if x > n]
         missing = [x for x in range(1, n + 1) if x not in got]
         if above or missing:
-            add("MODEL", "station_line_numbering", f"lines are not numbered 1..N (N = {n} distinct MAVLINENUMB). The "
-                f"model protects only lines 1..N: lines {above} can be double-booked, lines {missing} do not exist",
+            add("INFO", "station_line_numbering", f"lines are not numbered 1..N (N = {n} distinct MAVLINENUMB): "
+                f"lines {above} lie above N (covered where a connection pair names them), lines {missing} do not exist",
                 station=s, line=got, expected=f"1..{n}")
         lines[s], count[s] = set(got), n
         if seq != "MAVLINENUMB":
@@ -311,14 +305,14 @@ def check_connections(lc, st_lines, st_count, blk_lines, blk_names):
             add("ERROR", "connection_station_line_unknown", "the station line is not a line number (MANSEQNUMB) of "
                 "this station in Station_Line", station=s, block=b, line=xv, expected=sorted(st_lines[s]))
         elif xv > st_count[s]:
-            add("MODEL", "connection_station_line_unprotected", f"station line {xv} is above the station's line count "
-                f"{st_count[s]}; the model's no-overlap never covers it", station=s, block=b, line=xv)
+            add("INFO", "connection_station_line_above_count", f"station line {xv} is above the station's line count "
+                f"{st_count[s]} (the no-overlap rule covers it because this pair names it)", station=s, block=b, line=xv)
         if b not in blk_lines:
             add("ERROR", "connection_unknown_block", "the block is not in Blocksctn", station=s, block=b, line=yv)
         elif blk_lines[b] is not None and not 1 <= yv <= blk_lines[b]:
-            add("MODEL", "connection_block_line_unprotected", f"block line {yv} is outside 1..MANNUMBLINES "
-                f"({blk_lines[b]}); the model's no-overlap never covers it (the cause of 22 of the 24 conflicts "
-                f"in the full-corridor run)", station=s, block=b, line=yv, expected=f"1..{blk_lines[b]}")
+            add("INFO", "connection_block_line_above_count", f"block line {yv} is outside 1..MANNUMBLINES "
+                f"({blk_lines[b]}) (the no-overlap rule covers it because this pair names it)", station=s, block=b,
+                line=yv, expected=f"1..{blk_lines[b]}")
         elif b in blk_names and blk_names[b] and yv not in blk_names[b].values():
             add("ERROR", "connection_block_line_unknown", "the block line is not a line number (MANSEQNUMB) of this "
                 "block in Blocksctn_Line", station=s, block=b, line=yv, expected=sorted(blk_names[b].values()))
@@ -369,10 +363,10 @@ def check_trains(sched, tm_days, tm_dist, blk_lines, blk_length, model_length, s
         t = key(number)
         v = num(number)
         if not is_int(v):
-            add("MODEL", "train_number_alphanumeric", "the train number is not purely numeric; filtering_trains.py "
-                "fails on it (train <= 99999 on a string) and silently drops the train", train=t)
+            add("MODEL", "train_number_alphanumeric", "the train number is not purely numeric; btp drops the "
+                "train when it reads the schedule", train=t)
         elif str(int(v))[0] in "349" or v > 99999:
-            add("INFO", "train_filtered_out", "filtering_trains.py drops every train whose number starts with 3, 4 "
+            add("INFO", "train_filtered_out", "the train filter drops every train whose number starts with 3, 4 "
                 "or 9 or is above 99999: the model never schedules it", train=t)
         days = tm_days.get(t)
         if days is None:
@@ -399,8 +393,8 @@ def check_trains(sched, tm_days, tm_dist, blk_lines, blk_length, model_length, s
             add("MODEL", "train_single_row", "the train has one row: no block, nothing to schedule", train=t)
         repeated = sorted({s for s, c in Counter(sts).items() if c > 1})
         if repeated:
-            add("MODEL", "station_revisited", "the route visits a station more than once; filtering_trains.py drops "
-                "the train from every model where the repeat falls, and the model keys nodes by station name",
+            add("MODEL", "station_revisited", "the route visits a station more than once; the train filter drops "
+                "the train from every model where the repeat falls (the model keys nodes by station name)",
                 train=t, station=repeated)
         named = [b for b in blk if not blank(b)]
         repeated_b = sorted({b for b, c in Counter(named).items() if c > 1})
@@ -426,8 +420,8 @@ def check_trains(sched, tm_days, tm_dist, blk_lines, blk_length, model_length, s
                     f"name (MAVLINENUMB) of this station in Station_Line", train=t, row=f"{i + 1}/{n}", station=s,
                     value=sline[i], expected=sorted(st_names.get(s, {})))
             elif s in st_count and lines_here[i] > st_count[s]:
-                add("MODEL", "wtt_station_line_unprotected", "the booked station line is above the line count the "
-                    "model protects", train=t, row=f"{i + 1}/{n}", station=s, line=lines_here[i],
+                add("INFO", "wtt_station_line_above_count", "the booked station line is above the station's line "
+                    "count", train=t, row=f"{i + 1}/{n}", station=s, line=lines_here[i],
                     expected=f"1..{st_count[s]}")
 
         counter = 0.0
@@ -506,12 +500,7 @@ def check_trains(sched, tm_days, tm_dist, blk_lines, blk_length, model_length, s
                 add("ERROR", "block_station_mismatch", "the block code does not join this station to the next one in "
                     "the route", train=t, row=row, station=s, block=b, expected=f"{s}-{s2}")
 
-            length = model_length(b)
-            allowance = int(length * 480 / 100)
-            counter += length
-            if counter >= 25:
-                allowance = 60
-                counter -= 25
+            allowance, counter = allowance_step(model_length(b), counter)
 
             a2 = arr[i + 1]
             if nxt[i] is None:
@@ -690,8 +679,8 @@ SUBURBAN_TYPES = {"SUB", "EMU", "MEMU", "DMU"}
 
 def model_trains(sched, tm, corridor, no_suburban):
     """Keep the corridor trains the decomposition actually schedules; report every other one (INFO) with why.
-    Rules = filtering_trains.py (numeric number, not starting 3/4/9, <= 99999, in Train_Master, no repeated station)
-    + run_directional_pipeline.build_assignment (a train needs at least one block with both ends in the corridor)."""
+    Rules = btp/problem/filtering.py (numeric number, not starting 3/4/9, <= 99999, in Train_Master, no repeated
+    station) + btp/decomposition/assignment.py (a train needs at least one block with both ends in the corridor)."""
     in_master = set(tm["MAVTRAINNUMBER"].map(key))
     types = dict(zip(tm["MAVTRAINNUMBER"].map(key), tm["MAVTRAINTYPE"])) if "MAVTRAINTYPE" in tm.columns else {}
     keep = []
@@ -700,13 +689,13 @@ def model_trains(sched, tm, corridor, no_suburban):
         sts = g["MAVSTTNCODE"].tolist()
         why = None
         if not is_int(v):
-            why = "the train number is not purely numeric (filtering_trains.py drops it)"
+            why = "the train number is not purely numeric"
         elif str(int(v))[0] in "349" or v > 99999:
-            why = "the number starts with 3, 4 or 9 or is above 99999 (filtering_trains.py drops it)"
+            why = "the number starts with 3, 4 or 9 or is above 99999"
         elif t not in in_master:
-            why = "not in Train_Master (filtering_trains.py drops it)"
+            why = "not in Train_Master"
         elif len(set(sts)) != len(sts):
-            why = "visits a corridor station twice (filtering_trains.reverse_trains drops it)"
+            why = "visits a corridor station twice"
         elif not any(isinstance(b, str) and set(b.split("-")) <= corridor for b in g["MAVBLCKSCTN"]):
             why = "touches the corridor without running any block inside it (the pipeline schedules it nowhere)"
         elif no_suburban and types.get(t) in SUBURBAN_TYPES:

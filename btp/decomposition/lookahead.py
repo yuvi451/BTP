@@ -1,4 +1,4 @@
-"""Lookahead on line choices (was line_lookahead.py).
+"""Lookahead on line choices.
 
 A segment sees only its part of a train's route, so it may pick a line at a handoff station that dead-ends a few
 blocks later in the next segment. Per train, keep at each node only the lines that lie on a complete chain of

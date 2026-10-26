@@ -1,4 +1,4 @@
-"""Independent feasibility checks of a timetable (was check_timetable.py and check_rules.py).
+"""Independent feasibility checks of a timetable.
 
 They never use the solver or its preprocessing: rules are re-derived from the raw tables (btp.problem.rules), so
 a mistake in the model's data preparation, in stitching, or in an approach shows up as a violation. Input is a
@@ -42,9 +42,9 @@ def find_conflicts(runs):
     return found
 
 
-def conflicts(work, calendar, days):
-    """Conflicts on every (canonical node, line) group. calendar 'weekly' repeats each run on the weekdays its
-    train runs (days: number -> weekdays); 'single' counts each run once (diagnostic only)."""
+def conflicts(work, days):
+    """Conflicts on every (canonical node, line) group, each run repeated on the weekdays its train runs
+    (days: number -> weekdays)."""
     out = {"line_groups": 0, "overlaps": 0, "point_conflicts": 0, "same_train_overlaps": 0, "rows": []}
     for (key, line), g in work.groupby(["key", "Line_Assigned"], sort=False):
         if len(g) < 2:
@@ -53,19 +53,19 @@ def conflicts(work, calendar, days):
         trains = g["Train"].tolist()
         runs = []
         for i, (train, s, e) in enumerate(zip(g["Train"], g["Entry_Time"], g["Exit_Time"])):
-            shifts = [0] if calendar == "single" else [d * DAY for d in days.get(train_number(train), [0])]
+            shifts = [d * DAY for d in days.get(train_number(train), [0])]
             runs += [(int(s) + sh, int(e) + sh, i) for sh in shifts]
         for (a, b), (kind, seconds) in find_conflicts(runs).items():
             same = trains[a].split("_")[0] == trains[b].split("_")[0]
             out["overlaps"] += kind == "overlap"
             out["point_conflicts"] += kind == "point"
             out["same_train_overlaps"] += int(same)
-            out["rows"].append({"calendar": calendar, "kind": kind, "node": key, "line": line, "train_a": trains[a],
+            out["rows"].append({"kind": kind, "node": key, "line": line, "train_a": trains[a],
                                 "train_b": trains[b], "overlap_seconds": seconds, "same_train_other_day": same})
     return out
 
 
-def check_structure(df, days, calendars=("weekly",), origin=None, flex=600):
+def check_structure(df, days, origin=None, flex=600):
     """Structure, continuity, resource conflicts and (if origin is given) the start window.
 
     days      train number -> weekdays it runs (rules.running_days)
@@ -98,11 +98,8 @@ def check_structure(df, days, calendars=("weekly",), origin=None, flex=600):
     r["rows_without_line"] = len(df) - len(work)
     work["key"] = work["Node"].map(canonical)
     work["Line_Assigned"] = work["Line_Assigned"].astype(int)
-    r["violation_rows"] = []
-    for cal in calendars:
-        c = conflicts(work, cal, days)
-        r["violation_rows"] += c.pop("rows")
-        r[cal] = c
+    r["weekly"] = conflicts(work, days)
+    r["violation_rows"] = r["weekly"].pop("rows")
 
     r["window_checked"] = origin is not None
     r["window_applicable"] = r["window_violations"] = 0

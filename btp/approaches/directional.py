@@ -1,19 +1,15 @@
-"""Two-pass directional decomposition (was run_directional_pipeline.py): the main BTP method.
+"""Two-pass directional decomposition: the BTP method.
 
 Segments overlap by one block; every train has one home segment (btp.decomposition.assignment). Pass A solves the
 trains running with the trunk order, segments start..end; pass B the others, segments end..start, with every
 pass-A train held fixed as an obstacle. A segment pins each train's entry time and line at its pin station to the
-merged answer of the segments solved before it in the same pass; the allowance counter is carried in; line
-choices are restricted by the lookahead; an INFEASIBLE segment is re-solved together with up to three
-neighbours (a timeout is not: merging only makes a model bigger). Later segments overwrite earlier ones for the
-same (run, node) when the answers are stitched.
+merged answer of the segments solved before it in the same pass; a train the segment dropped as block-less but
+that an earlier segment already decided is held there as a fixed obstacle; the
+allowance counter is carried in; line choices are restricted by the lookahead; an INFEASIBLE segment is re-solved
+together with up to three neighbours (a timeout is not: merging only makes a model bigger). Later segments
+overwrite earlier ones for the same (run, node) when the answers are stitched.
 
 Parameters
-    lookahead        forbid line choices that dead-end later on a train's route (default on)
-    obstacles        BTP_OBSTACLES of the 20 Oct drop: hold block-less trains already decided elsewhere as fixed
-                     obstacles in a segment (default off = the 15 Oct behaviour)
-    fix_valid_lines  BTP_FIX_VALID_LINES: protect every line named in a connection pair (default off)
-    pin_mode, pin_filter   what is pinned at a handoff (entry_line) and for which trains (all; diagnostic)
     max_merge_back   how many neighbours an INFEASIBLE segment may be merged with
     tag              keep per-segment states in output/state/directional_<tag>/ so a stopped run resumes by
                      running it again (a new tag starts fresh); none = keep them in memory
@@ -31,13 +27,12 @@ from btp.approaches import NotApplicable, Solution
 from btp.decomposition.assignment import chunk_counters, merge_last_wins, segment_offsets
 from btp.decomposition.lookahead import build_line_domains
 from btp.problem.rules import block_length_lookup, train_number
-from btp.problem.solver import NO_PIN_STATION, NoSolution, solve_slice
+from btp.problem.solver import NoSolution, solve_slice
 from btp.problem.timetable import empty_result, subset
 
 log = logging.getLogger(__name__)
 
-DEFAULTS = {"lookahead": True, "obstacles": False, "fix_valid_lines": False, "pin_mode": "entry_line",
-            "pin_filter": "all", "max_merge_back": 3, "tag": None}
+DEFAULTS = {"max_merge_back": 3, "tag": None}
 
 
 def solve(instance, params):
@@ -94,18 +89,14 @@ class Directional:
         range_stations = {s for k in range(self.start, self.end + 1) for s in self.seg[k]}
         length = block_length_lookup(instance.data.blocks, instance.data.block_lines)
         self.counters = chunk_counters(instance.data.schedule, range_stations, length)
-        self.line_domain = None
-        if params["lookahead"]:
-            self.line_domain, stats = build_line_domains(instance.data.schedule, range_stations,
-                                                         instance.data.connections)
-            log.info("lookahead: %s", stats)
+        self.line_domain, stats = build_line_domains(instance.data.schedule, range_stations, instance.data.connections)
+        log.info("lookahead: %s", stats)
 
     # ------------------------------------------------------------------ one solve
     def _solve(self, rows, pin_station, pinned, fixed):
-        result, stats = solve_slice(rows, self.inst.data, self.inst.settings, pin_station=pin_station, pinned=pinned,
+        result, stats = solve_slice(rows, self.inst.data, self.inst.settings, pinned=pinned, pin_station=pin_station,
                                     fixed=fixed, distance_offset=segment_offsets(rows, self.counters),
-                                    line_domain=self.line_domain, pin_mode=self.p["pin_mode"],
-                                    pin_filter=self.p["pin_filter"], fix_valid_lines=self.p["fix_valid_lines"])
+                                    line_domain=self.line_domain)
         self.statuses.append(stats["status"])
         return result
 
@@ -126,9 +117,9 @@ class Directional:
         return merge_last_wins(states)[0] if states else None
 
     def _blockless_obstacles(self, label, ks, stations, decided, scheduled):
-        """Block-less trains of these segments whose values at the window's stations are all already decided
-        (obstacles parameter). Returns (their values, their numbers)."""
-        if not self.p["obstacles"] or decided is None:
+        """Block-less trains of these segments whose values at the window's stations are all already decided.
+        Returns (their values, their numbers)."""
+        if decided is None:
             return empty_result(), set()
         dropped = set().union(*(self.asg.blockless[label].get(k, set()) for k in ks)) - set(scheduled)
         if not dropped:
@@ -154,7 +145,7 @@ class Directional:
             return empty_result()
         before = self._merged_so_far("A", range(self.start, first))
         if before is None:
-            return self._solve(rows, NO_PIN_STATION, None, None)
+            return self._solve(rows, None, None, None)
         obstacles, numbers = self._blockless_obstacles("A", range(first, last + 1), stations, before, trains)
         if numbers:
             rows = self._rows(stations, trains | numbers)
@@ -183,7 +174,7 @@ class Directional:
             above = self._without(above, obstacles)
             log.info("block-less trains held as fixed obstacles: %d", len(numbers))
         fixed_arg = fixed if fixed["Entry_Timings"] else None
-        pin = NO_PIN_STATION if above is None else self.seg[last + 1][1]
+        pin = None if above is None else self.seg[last + 1][1]
         full = self._solve(rows, pin, above, fixed_arg)
         return subset(full, lambda t: t in to_schedule)
 

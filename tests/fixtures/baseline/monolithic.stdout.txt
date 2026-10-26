@@ -1,1 +1,0 @@
-Monolithic stretch: 8 stations, 12 trains (pass-A trains 4, pass-B trains 8); solver time limit 9000 s

@@ -26,7 +26,7 @@ def solve(instance, params) -> Solution:
 | `trains` | train numbers in scope (`None` on a `route` instance = every train at those stations) |
 | `schedule_rows(stations=None, trains=None)` | the schedule rows of those stations / trains (defaults: the instance's) |
 | `segments`, `extended`, `start`, `end`, `assignment` | the decomposition (segment instances only; `None` on route instances) |
-| `settings` | `SolverSettings`: `time_limit` per solve, `seed`, `workers`, `relative_gap`, `flex_window`, `train_cap`. Pass it on unchanged so the comparison stays fair |
+| `settings` | `SolverSettings`: `time_limit` per solve, `seed`, `workers`, `relative_gap`, `flex_window`, `log_search`. Pass it on unchanged so the comparison stays fair |
 
 **`params`** — `DEFAULTS` updated with the values of the variant in the config (a copy; changing it is harmless).
 
@@ -52,8 +52,8 @@ model's filter keeps is present; compares with the railway's own timetable; save
 
 | | |
 |---|---|
-| `btp.problem.solver.solve_slice(rows, data, settings, pinned=, fixed=, pin_station=, distance_offset=, line_domain=, pin_mode=, fix_valid_lines=)` | the original model on any set of schedule rows; returns `(result dict, stats)`; raises `NoSolution` (`.status` is `INFEASIBLE` or `UNKNOWN` = time limit) |
-| `btp.problem.timetable` | `result_to_frame`, `frame_to_result`, `subset`, `empty_result`, `objective`, `journeys` |
+| `btp.problem.solver.solve_slice(rows, data, settings, pinned=, pin_station=, pin_exit=, fixed=, distance_offset=, line_domain=)` | the model on any set of schedule rows; returns `(result dict, stats)`; raises `NoSolution` (`.status` is `INFEASIBLE` or `UNKNOWN` = time limit) |
+| `btp.problem.timetable` | `result_to_frame`, `subset`, `empty_result`, `objective`, `journeys` |
 | `btp.decomposition.assignment` | `extend_segments`, `build_assignment`, `merge_last_wins`, `chunk_counters`, `segment_offsets` |
 | `btp.decomposition.lookahead.build_line_domains` | per-train lines that can still complete the route |
 | `btp.problem.checks` | the checkers, if your approach wants to test its own intermediate results |
@@ -73,7 +73,7 @@ from btp.problem.solver import solve_slice
 from btp.problem.rules import train_number
 from btp.problem.timetable import empty_result, result_to_frame, subset
 
-DEFAULTS = {"groups": 2, "fix_valid_lines": True}
+DEFAULTS = {"groups": 2}
 
 
 def solve(instance, params):
@@ -88,8 +88,7 @@ def solve(instance, params):
             continue
         decided = {train_number(t) for t in done["Entry_Timings"]}
         part = rows[rows["MAVTRAINNUMBER"].isin(group | decided)]
-        result, _ = solve_slice(part, instance.data, instance.settings, fixed=done if decided else None,
-                                fix_valid_lines=params["fix_valid_lines"])
+        result, _ = solve_slice(part, instance.data, instance.settings, fixed=done if decided else None)
         solves += 1
         new = subset(result, lambda n: n in group)
         for key in done:
@@ -110,20 +109,15 @@ python -m btp.compare
 [approaches.time_split_4]
 module = "time_split"
 groups = 4
-
-[approaches.time_split_4_nofix]
-module = "time_split"
-groups = 4
-fix_valid_lines = false
 ```
-and `python -m btp.run --approach time_split_4 --approach time_split_4_nofix --instance tiny`.
+and `python -m btp.run --approach time_split_4 --instance tiny`.
 
-What you will see on `tiny`: every group count gives a feasible timetable, within about 1 % of the monolithic
-one — sometimes below it, because the monolithic solve stops within 3 % of its bound (`relative_gap`), so it is
-not a proven optimum; `gap_to_bound_pct` is the reliable yardstick. `time_split_4_nofix` is marked **infeasible** (1 overlap): a later group puts a train on block
-line 3 of E-F, a line numbered above the block's line count that the original model never protects (the
-line-numbering gap, `docs/OPEN_ISSUES.md`). The approach's own solver could not see it; the pipeline's
-independent check did. (`tests/test_docs.py` runs exactly this code, so the guide stays true.)
+What you will see on `tiny`: both group counts give a feasible timetable close to the monolithic one. A total
+below the monolithic one is possible, because the monolithic solve stops within 3 % of its bound
+(`relative_gap`), so it is not a proven optimum; `gap_to_bound_pct` is the reliable yardstick. A mistake in your
+approach (a train left out, two trains on one line at once, a line pair the data does not allow) shows up as
+`feasible = False` with the violation counted, because the pipeline checks the table itself
+(`tests/test_docs.py` runs exactly this code, so the guide stays true).
 
 Add `--results /some/scratch/folder` to both commands while experimenting, so trial runs do not mix into
 `results/` and its leaderboard.
