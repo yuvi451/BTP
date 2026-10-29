@@ -67,6 +67,8 @@ def run_one(module, params, instance, workdir=None):
         solution = module.solve(instance, copy.deepcopy(params))
         record["runtime_s"] = round(time.time() - t0, 3)
         validate_table(solution.timetable)
+        if workdir:                     # saved before scoring, so a failure there cannot lose the timetable
+            solution.timetable.to_csv(os.path.join(workdir, "solution.csv"), index=False)
     except approaches.NotApplicable as err:
         record.update(status="n/a", runtime_s=0.0, error=str(err))
         return record, None
@@ -114,8 +116,6 @@ def run(approach_names, instance_names, cfg, results_dir=None):
                 out = os.path.join(run_dir, inst_name)
                 os.makedirs(out)
                 record, solution = run_one(module, params, instance, out)
-                if solution is not None:
-                    solution.timetable.to_csv(os.path.join(out, "solution.csv"), index=False)
                 if record.get("traceback"):
                     with open(os.path.join(out, "error.txt"), "w") as fh:
                         fh.write(record.pop("traceback"))

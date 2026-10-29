@@ -220,3 +220,15 @@ def test_running_days_decide_conflicts(tiny, clone_days, feasible):
     else:
         with pytest.raises(NoSolution):
             solve_slice(both, data, SolverSettings(), fixed=fixed)
+
+
+def test_a_timed_solve_that_finds_nothing_goes_on_to_its_first_solution(tiny):
+    """A segment with no solution within the time limit no longer fails a whole timed run: the solve goes on to its
+    first feasible solution (FEASIBLE_AFTER_TIMEOUT); with timeout_fallback = 0 it fails as before."""
+    rows = corridor(tiny)
+    with pytest.raises(NoSolution, match="UNKNOWN"):
+        solve_slice(rows, tiny, SolverSettings(time_limit=0.0, timeout_fallback=0))
+    result, stats = solve_slice(rows, tiny, SolverSettings(time_limit=0.0))
+    assert stats["status"] == "FEASIBLE_AFTER_TIMEOUT" and len(result["Entry_Timings"]) == 10
+    table = result_to_frame(result)
+    assert check_structure(table, running_days(tiny.master))["weekly"]["overlaps"] == 0

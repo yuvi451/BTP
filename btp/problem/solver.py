@@ -8,6 +8,7 @@ What one call does:
   3. return the solved values as a result dict, plus solver statistics (NoSolution if there is no timetable).
 Nothing is written to disk here.
 """
+import dataclasses
 import logging
 import time
 from dataclasses import dataclass
@@ -33,6 +34,8 @@ class SolverSettings:
     flex_window: int = 600          # +/- s around a run's booked start
     log_search: bool = False        # CP-SAT search log on stdout
     first_feasible: bool = False    # stop every solve at its first feasible solution (time_limit is then only a cap)
+    timeout_fallback: float = 3600.0  # s: a timed solve that finds nothing within time_limit goes on to its first
+                                      # feasible solution, up to this long (status FEASIBLE_AFTER_TIMEOUT); 0 = off
 
 
 class NoSolution(RuntimeError):
@@ -85,6 +88,27 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
     tm.minimise_journey_time()
     t_build = time.time() - t0
 
+    solver, status = _run(tm.model, settings)
+    stats.update(status=solver.StatusName(status), build_s=round(t_build, 3), solve_s=round(solver.WallTime(), 3))
+    if status == cp_model.UNKNOWN and not settings.first_feasible and settings.timeout_fallback > 0:
+        log.info("no solution within %.0f s; going on to the first feasible one (at most %.0f s)",
+                 settings.time_limit, settings.timeout_fallback)
+        waited = solver.WallTime()
+        solver, status = _run(tm.model, dataclasses.replace(settings, first_feasible=True,
+                                                            time_limit=settings.timeout_fallback))
+        stats.update(solve_s=round(waited + solver.WallTime(), 3))
+        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            stats["status"] = "FEASIBLE_AFTER_TIMEOUT"
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        raise NoSolution(solver.StatusName(status))
+    stats.update(objective=solver.ObjectiveValue(), bound=solver.BestObjectiveBound())
+    log.info("solve: %d runs, %s, objective %.0f, bound %.0f, %.1f s build + %.1f s solve", len(runs),
+             stats["status"], stats["objective"], stats["bound"], t_build, solver.WallTime())
+    return extract(tm, solver), stats
+
+
+def _run(model, settings):
+    """(solver, status) of one CP-SAT run of `model` under `settings`."""
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = float(settings.time_limit)
     solver.parameters.num_search_workers = settings.workers
@@ -92,14 +116,7 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
     solver.parameters.random_seed = settings.seed
     solver.parameters.log_search_progress = settings.log_search
     solver.parameters.stop_after_first_solution = bool(settings.first_feasible)
-    status = solver.Solve(tm.model)
-    stats.update(status=solver.StatusName(status), build_s=round(t_build, 3), solve_s=round(solver.WallTime(), 3))
-    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        raise NoSolution(solver.StatusName(status))
-    stats.update(objective=solver.ObjectiveValue(), bound=solver.BestObjectiveBound())
-    log.info("solve: %d runs, %s, objective %.0f, bound %.0f, %.1f s build + %.1f s solve", len(runs),
-             stats["status"], stats["objective"], stats["bound"], t_build, solver.WallTime())
-    return extract(tm, solver), stats
+    return solver, solver.Solve(model)
 
 
 def extract(tm, solver) -> dict:

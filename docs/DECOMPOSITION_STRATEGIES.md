@@ -25,7 +25,9 @@ Run types (`mode` of a variant, `btp/pipeline/modes.py`):
 - **`first_feasible`**: every segment stops at its first feasible solution (CP-SAT `stop_after_first_solution`);
   the variant's `time_limit` (3600 s) is only a safety cap per segment.
 - **`timed`** (time-bound optimality): every segment optimises until `time_limit` (600 s) or the 3 % gap; the
-  overall solution is the stitched segment solutions.
+  overall solution is the stitched segment solutions. A segment that finds no solution at all within its limit goes on
+  to its first feasible one (at most `timeout_fallback`, 3600 s, in `[settings]`) instead of failing the run; such
+  solves are counted as `FEASIBLE_AFTER_TIMEOUT` in the run's `statuses`.
 
 ```
 python -m btp.tools.cut_report --suite meeting --instance hwh_corridor       # the cuts, counts only, no solving

@@ -7,6 +7,8 @@ seed = 1                # CP-SAT random_seed
 workers = 1             # CP-SAT workers (1 = deterministic)
 relative_gap = 0.03     # stop a solve within 3 % of its bound
 flex_window = 600       # +/- s around each train's booked start
+timeout_fallback = 3600 # s: a timed solve that finds nothing within its time limit goes on to its first feasible
+                        # solution, up to this long (status FEASIBLE_AFTER_TIMEOUT), instead of failing the run; 0 = off
 
 [run]                   # what a bare `python -m btp.run` runs
 approaches = ["monolithic", "directional"]

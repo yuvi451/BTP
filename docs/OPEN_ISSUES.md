@@ -84,6 +84,8 @@ on the real data (counts). What to watch when they run:
   threshold 7) and up to about 392 whatever the cut: the busiest station alone carries that many. The basic division
   has a median of 230 and a maximum of 422; priority groups have about 400 trains over the whole corridor each, so
   their `timed` variants may stop on the time limit (UNKNOWN, recorded as a failure).
+- **Timed segments that find nothing** within 600 s go on to their first feasible solution (`FEASIBLE_AFTER_TIMEOUT`
+  in `statuses`); many of them mean the time limit is too short for that cut.
 - **`first_feasible`** gives a valid but rough timetable (trains may wait); compare feasibility, runtime and the
   number of segments solved, not the total journey time against `timed`.
 - **Priority groups** can find no room for a later group (the start window of +/- 600 s is a hard constraint);
