@@ -11,8 +11,9 @@ overwrite earlier ones for the same (run, node) when the answers are stitched.
 
 Parameters
     max_merge_back   how many neighbours an INFEASIBLE segment may be merged with
-    relax_window_to  last resort for a segment still INFEASIBLE after merging: solve it alone again with the start
-                     windows widened step by step (2, 4, 8 x flex_window, ...) up to this many seconds; 0 = fail instead.
+    relax_window_to  last resort for a segment still INFEASIBLE after merging: solve it again with the start windows
+                     widened step by step (2, 4, 8 x flex_window, ...) up to this many seconds, at each step alone and
+                     then merged with up to max_merge_back neighbours (merging frees pins that clash); 0 = fail instead.
                      Each widening is listed in the run's info ('relaxed'); the scoring still checks every start
                      against the normal window, so a widened start counts as a window violation
     tag              keep per-segment states in output/state/directional_<tag>/ so a stopped run resumes by
@@ -245,28 +246,38 @@ class Directional:
         log.info("pass %s segment %d done in %.0f s", pass_name, k, time.time() - t0)
 
     def _relaxed(self, pass_name, k, solve_window):
-        """Segment k alone with its start windows widened (2, 4, 8, ... x flex_window, at most relax_window_to s), after
-        merging could not make it feasible. Raises the last NoSolution if no widening helps (or relaxing is off)."""
+        """Segment k with its start windows widened (2, 4, 8, ... x flex_window, at most relax_window_to s), at each step
+        alone and then merged with up to max_merge_back neighbours, after merging alone could not make it feasible.
+        Returns the answer for segment k (a merged answer also replaces its neighbours'); raises the last NoSolution if
+        nothing helps (or relaxing is off)."""
         flex, limit = self.inst.settings.flex_window, self.p.get("relax_window_to", 0)
         error = NoSolution("INFEASIBLE", f"pass {pass_name} segment {k} is infeasible even merged with "
                                          f"{self.p['max_merge_back']} neighbours")
         while limit and flex < limit:
             flex = min(2 * flex, limit)
-            self.flex = flex
-            log.info("segment %d of pass %s still infeasible; start windows widened to +/- %d s", k, pass_name, flex)
-            try:
-                obj = solve_window(k, k)
-            except NoSolution as err:
-                error = err
-                continue
-            finally:
-                self.flex = None
-            note = f"pass {pass_name}: segment {k} solved with start windows widened to +/- {flex} s"
-            self.relaxed.append(note)
-            if self.store.folder:
-                with open(os.path.join(self.store.folder, "merges.txt"), "a") as fh:
-                    fh.write(note + "\n")
-            return obj
+            for back in range(0, self.p["max_merge_back"] + 1):
+                window = (k - back, k) if pass_name == "A" else (k, k + back)
+                if window[0] < self.start or window[1] > self.end:
+                    break
+                self.flex = flex
+                log.info("segment %d of pass %s still infeasible; start windows widened to +/- %d s, segments %d..%d",
+                         k, pass_name, flex, *window)
+                try:
+                    obj = solve_window(*window)
+                except NoSolution as err:
+                    error = err
+                    continue
+                finally:
+                    self.flex = None
+                note = (f"pass {pass_name}: segment {k} solved with start windows widened to +/- {flex} s"
+                        + (f", merged with segments {window[0]}..{window[1]}" if back else ""))
+                self.relaxed.append(note)
+                if back:
+                    self.store.replace_after_merge(pass_name, range(window[0], window[1] + 1), obj, note)
+                elif self.store.folder:
+                    with open(os.path.join(self.store.folder, "merges.txt"), "a") as fh:
+                        fh.write(note + "\n")
+                return obj
         raise error
 
     def run(self):

@@ -101,3 +101,21 @@ def test_a_segment_infeasible_after_merging_is_relaxed_not_failed(corridor, monk
     assert metrics["trains_missing"] == 0 and metrics["missing_nodes"] == 0
     with pytest.raises(NoSolution):
         run_variant(corridor, **params, scheme_params={"max_merge_back": 0, "relax_window_to": 0})
+
+
+def test_clashing_pins_are_freed_by_merging_with_widened_windows(corridor, monkeypatch):
+    """Pinned solves always fail and unpinned ones need wider windows: only 'widened and merged back to the start'
+    works, and the run still gives every train."""
+    from btp.approaches import directional
+    from btp.problem.solver import NoSolution
+    original = directional.Directional._solve
+
+    def stubborn(self, rows, pin_station, pinned, fixed):
+        if pinned is not None or self.flex is None:
+            raise NoSolution("INFEASIBLE")
+        return original(self, rows, pin_station, pinned, fixed)
+    monkeypatch.setattr(directional.Directional, "_solve", stubborn)
+    solution, metrics = run_variant(corridor, cut="metric_m1", cut_params={"n_segments": 3}, scheme="single_pass",
+                                    scheme_params={"max_merge_back": 6, "relax_window_to": 7200})
+    assert any("merged with segments 0.." in note for note in solution.info["relaxed"])
+    assert metrics["trains_missing"] == 0 and metrics["missing_nodes"] == 0
