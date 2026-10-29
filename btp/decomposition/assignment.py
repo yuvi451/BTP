@@ -11,7 +11,7 @@ segment that schedules the train ("hole filling").
 import logging
 from dataclasses import dataclass, field
 
-from btp.problem.rules import counter_states
+from btp.problem.rules import allowance_step, counter_states, required_halts
 from btp.problem.timetable import KEYS
 
 log = logging.getLogger(__name__)
@@ -152,6 +152,36 @@ def chunk_counters(schedule, stations, length):
     for number, g in rows.groupby("MAVTRAINNUMBER", sort=False):
         blocks = route_blocks(g)
         out[int(number)] = (blocks, counter_states(blocks, length))
+    return out
+
+
+def counterflow_windows(schedule, stations, position, counters, length, flex):
+    """Start windows for the trains that run against the sweep (single pass), which are decided destination-first.
+
+    For such a train, b0 = its booked arrival at its first station in `stations`, M(s) = the model's minimum time from
+    there to station s (required halts, running times and 2 x allowance, with the decomposition's counters) and b(s)
+    its booked arrival at s. Returns number -> {station: (b0 - flex + M(s), max(b(s), b0 + M(s)) + flex)}: where a
+    segment first decides the train at s, this replaces b(s) +/- flex, so the earlier part of its route can still
+    start inside its window at b0 even when the model's minimum times exceed the booked ones."""
+    rows = schedule[schedule["MAVSTTNCODE"].isin(stations)].copy()
+    rows["_halt"] = required_halts(rows)
+    out = {}
+    for number, g in rows.groupby("MAVTRAINNUMBER", sort=False):
+        sts = g["MAVSTTNCODE"].tolist()
+        if len(sts) < 2 or position[sts[-1]] >= position[sts[0]]:
+            continue
+        blocks, states = counters.get(int(number), (route_blocks(g), None))
+        if states is None or len(blocks) != len(sts) - 1:
+            continue
+        runtime = g.drop_duplicates("MAVBLCKSCTN").set_index("MAVBLCKSCTN")["MANRUNTIME"].to_dict()
+        booked, halts = g["MANWTTARVL"].tolist(), g["_halt"].tolist()
+        b0, m, windows = float(booked[0]), 0.0, {}
+        for i, s in enumerate(sts):
+            windows[s] = (b0 - flex + m, max(float(booked[i]), b0 + m) + flex)
+            if i < len(blocks):
+                allowance, _ = allowance_step(length(blocks[i]), states[i])
+                m += halts[i] + float(runtime.get(blocks[i], 0) or 0) + 2 * allowance
+        out[int(number)] = windows
     return out
 
 

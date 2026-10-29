@@ -81,3 +81,23 @@ def test_priority_groups(corridor):
         assert metrics["feasible"], groups
     with pytest.raises(ValueError):
         priority_groups.solve(corridor, {**priority_groups.DEFAULTS, "key": "no_such_key"})
+
+
+def test_a_segment_infeasible_after_merging_is_relaxed_not_failed(corridor, monkeypatch):
+    """Pinned solves are made INFEASIBLE at the normal window, merging is off: the run still finishes, every segment
+    relaxed is listed, every train is in the timetable; relax_window_to = 0 fails as before."""
+    from btp.approaches import directional
+    from btp.problem.solver import NoSolution
+    original = directional.Directional._solve
+
+    def picky(self, rows, pin_station, pinned, fixed):
+        if pinned is not None and self.flex is None:
+            raise NoSolution("INFEASIBLE")
+        return original(self, rows, pin_station, pinned, fixed)
+    monkeypatch.setattr(directional.Directional, "_solve", picky)
+    params = {"cut": "metric_m1", "cut_params": {"n_segments": 3}, "scheme": "single_pass"}
+    solution, metrics = run_variant(corridor, **params, scheme_params={"max_merge_back": 0, "relax_window_to": 7200})
+    assert solution.info["relaxed"] and all("widened to +/- 1200 s" in note for note in solution.info["relaxed"])
+    assert metrics["trains_missing"] == 0 and metrics["missing_nodes"] == 0
+    with pytest.raises(NoSolution):
+        run_variant(corridor, **params, scheme_params={"max_merge_back": 0, "relax_window_to": 0})

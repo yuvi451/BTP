@@ -232,3 +232,21 @@ def test_a_timed_solve_that_finds_nothing_goes_on_to_its_first_solution(tiny):
     assert stats["status"] == "FEASIBLE_AFTER_TIMEOUT" and len(result["Entry_Timings"]) == 10
     table = result_to_frame(result)
     assert check_structure(table, running_days(tiny.master))["weekly"]["overlaps"] == 0
+
+
+def test_counterflow_windows_follow_the_model_minimum_times():
+    """A train running C -> B -> A against the sweep A, B, C: booked 600 s per block, but the model needs 700 s
+    (600 run + 2 x 50 allowance at 10.5 km). Its window at A is not booked +/- flex but where it can arrive from C."""
+    from btp.decomposition.assignment import counterflow_windows
+    sched = pd.DataFrame({"MAVTRAINNUMBER": [7] * 3 + [8] * 3, "MAVSTTNCODE": ["C", "B", "A", "A", "B", "C"],
+                          "MAVBLCKSCTN": ["C-B", "B-A", None, "A-B", "B-C", None],
+                          "MANWTTARVL": [1000, 1600, 2200, 1000, 1600, 2200], "MANRUNTIME": [600, 600, 0, 600, 600, 0],
+                          "MANCSTPGTIME": [0, 0, 0, 0, 0, 0], "MACRVSLSTTN": "N", "MACCREWCHNG": "N", "MACLOCOCHANGE": "N"})
+    length = {"C-B": 10.5, "B-A": 10.5, "A-B": 10.5, "B-C": 10.5}.get
+    counters = {7: (["C-B", "B-A"], counter_states(["C-B", "B-A"], length))}
+    w = counterflow_windows(sched, {"A", "B", "C"}, {"A": 0, "B": 1, "C": 2}, counters, length, 600)
+    assert set(w) == {7}                                   # train 8 runs with the sweep: no window of its own
+    assert allowance_step(10.5, 0.0) == (50, 10.5)
+    assert w[7]["C"] == (400, 1600)                        # its origin: booked 1000 +/- 600
+    assert w[7]["B"] == (1100, 2300)                       # 1000 - 600 + 700, 1000 + 700 + 600
+    assert w[7]["A"] == (1800, 3000)                       # booked 2200 lies inside; the window follows the model

@@ -77,9 +77,10 @@ Each of these is a new file in `btp/approaches/`.
 The 14 variants of suite `meeting` (docs/DECOMPOSITION_STRATEGIES.md) are ready; only their cuts have been previewed
 on the real data (counts). What to watch when they run:
 
-- **Single pass is experimental.** A train running against the sweep is pinned downstream before the segment with
-  its origin is solved; the segment may then be infeasible and is merged with up to 6 earlier segments. The number of
-  merges and of infeasible segments in each `metrics.json` is the first thing to read.
+- **Single pass is experimental.** On 29 Oct the first full-route runs failed with INFEASIBLE segments: counter-flow
+  trains anchored at their booked time downstream could not then start inside their own window (the model's minimum
+  times exceed the booked ones). Fixed by the counter-flow windows (docs/DECOMPOSITION_STRATEGIES.md, section 1), with
+  window relaxation as the last resort. Read `merges`, `relaxed` and `window_violations` of every single-pass run.
 - **Segment size.** The distinct trains touching a segment are a median 141 (current cut) to 176 (metric cuts at
   threshold 7) and up to about 392 whatever the cut: the busiest station alone carries that many. The basic division
   has a median of 230 and a maximum of 422; priority groups have about 400 trains over the whole corridor each, so

@@ -83,7 +83,7 @@ cut_params = { parts = 7 }
 scheme = "single_pass"
 mode = "first_feasible"
 time_limit = 3600
-tag = "parts7_first_v1"
+tag = "parts7_first_v2"
 
 [approaches.parts7_timed]
 module = "segmented"
@@ -92,7 +92,7 @@ cut_params = { parts = 7 }
 scheme = "single_pass"
 mode = "timed"
 time_limit = 600
-tag = "parts7_timed_v1"
+tag = "parts7_timed_v2"
 
 # 2. the current decomposition (251 segments, 100 distinct trains), two passes by direction: the baseline
 [approaches.current2p_first]
@@ -121,7 +121,7 @@ cut_params = { budget = 100, use_instance = false }
 scheme = "single_pass"
 mode = "first_feasible"
 time_limit = 3600
-tag = "current1p_first_v1"
+tag = "current1p_first_v2"
 
 [approaches.current1p_timed]
 module = "segmented"
@@ -130,7 +130,7 @@ cut_params = { budget = 100, use_instance = false }
 scheme = "single_pass"
 mode = "timed"
 time_limit = 600
-tag = "current1p_timed_v1"
+tag = "current1p_timed_v2"
 
 # 4. priority of trains: three groups, longest routes first, each group around the earlier ones
 [approaches.priority_first]
@@ -155,7 +155,7 @@ cut_params = { threshold = 7.0 }
 scheme = "single_pass"
 mode = "first_feasible"
 time_limit = 3600
-tag = "m1_first_v1"
+tag = "m1_first_v2"
 
 [approaches.m1_timed]
 module = "segmented"
@@ -164,7 +164,7 @@ cut_params = { threshold = 7.0 }
 scheme = "single_pass"
 mode = "timed"
 time_limit = 600
-tag = "m1_timed_v1"
+tag = "m1_timed_v2"
 
 # 6. congestion on block lines (trains per block line)
 [approaches.m2_first]
@@ -174,7 +174,7 @@ cut_params = { threshold = 7.0 }
 scheme = "single_pass"
 mode = "first_feasible"
 time_limit = 3600
-tag = "m2_first_v1"
+tag = "m2_first_v2"
 
 [approaches.m2_timed]
 module = "segmented"
@@ -183,7 +183,7 @@ cut_params = { threshold = 7.0 }
 scheme = "single_pass"
 mode = "timed"
 time_limit = 600
-tag = "m2_timed_v1"
+tag = "m2_timed_v2"
 
 # 7. train weights on stations: passing 1, stopping 2, starting or ending 3, per station line
 [approaches.m3_first]
@@ -193,7 +193,7 @@ cut_params = { threshold = 7.0, weights = [1, 2, 3] }
 scheme = "single_pass"
 mode = "first_feasible"
 time_limit = 3600
-tag = "m3_first_v1"
+tag = "m3_first_v2"
 
 [approaches.m3_timed]
 module = "segmented"
@@ -202,7 +202,7 @@ cut_params = { threshold = 7.0, weights = [1, 2, 3] }
 scheme = "single_pass"
 mode = "timed"
 time_limit = 600
-tag = "m3_timed_v1"
+tag = "m3_timed_v2"
 
 # extras: trains weighted by running days (44 % of the corridor's trains run one day a week), occupation time,
 # cuts at junctions
@@ -213,7 +213,7 @@ cut_params = { threshold = 7.0, day_weighted = true }
 scheme = "single_pass"
 mode = "first_feasible"
 time_limit = 3600
-tag = "m1_daily_first_v1"
+tag = "m1_daily_first_v2"
 
 [approaches.m3_occupation_first]
 module = "segmented"
@@ -222,7 +222,7 @@ cut_params = { threshold = 7.0, weighting = "occupation" }
 scheme = "single_pass"
 mode = "first_feasible"
 time_limit = 3600
-tag = "m3_occupation_first_v1"
+tag = "m3_occupation_first_v2"
 
 [approaches.junctions_first]
 module = "segmented"
@@ -231,7 +231,7 @@ cut_params = { max_trains = 150 }
 scheme = "single_pass"
 mode = "first_feasible"
 time_limit = 3600
-tag = "junctions_first_v1"
+tag = "junctions_first_v2"
 
 [approaches.junctions_timed]
 module = "segmented"
@@ -240,5 +240,5 @@ cut_params = { max_trains = 150 }
 scheme = "single_pass"
 mode = "timed"
 time_limit = 600
-tag = "junctions_timed_v1"
+tag = "junctions_timed_v2"
 

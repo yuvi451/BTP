@@ -3,8 +3,9 @@ pass B the others with pass A fixed as obstacles. Delegates to btp.approaches.di
 from btp.approaches.directional import Directional
 
 ALL_FORWARD = False
-DEFAULTS = {"max_merge_back": 3}
+DEFAULTS = {"max_merge_back": 3, "relax_window_to": 7200}
 
 
 def run(instance, params):
-    return Directional(instance, {"max_merge_back": params["max_merge_back"], "tag": params.get("tag")}).run()
+    return Directional(instance, {"max_merge_back": params["max_merge_back"], "relax_window_to": params["relax_window_to"],
+                       "tag": params.get("tag")}).run()

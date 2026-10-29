@@ -11,6 +11,10 @@ overwrite earlier ones for the same (run, node) when the answers are stitched.
 
 Parameters
     max_merge_back   how many neighbours an INFEASIBLE segment may be merged with
+    relax_window_to  last resort for a segment still INFEASIBLE after merging: solve it alone again with the start
+                     windows widened step by step (2, 4, 8 x flex_window, ...) up to this many seconds; 0 = fail instead.
+                     Each widening is listed in the run's info ('relaxed'); the scoring still checks every start
+                     against the normal window, so a widened start counts as a window violation
     tag              keep per-segment states in output/state/directional_<tag>/ so a stopped run resumes by
                      running it again (a new tag starts fresh); none = keep them in memory
 
@@ -18,6 +22,7 @@ Directional(..., single_pass=True) is the single-pass scheme (btp/decomposition/
 with an assignment that treats every train as running with the sweep, and each train's start window kept at its true
 origin even when it is pinned.
 """
+import dataclasses
 import logging
 import os
 import pickle
@@ -28,7 +33,7 @@ import pandas as pd
 
 from btp import config
 from btp.approaches import NotApplicable, Solution
-from btp.decomposition.assignment import chunk_counters, merge_last_wins, segment_offsets
+from btp.decomposition.assignment import chunk_counters, counterflow_windows, merge_last_wins, segment_offsets
 from btp.decomposition.lookahead import build_line_domains
 from btp.problem.checks import origins
 from btp.problem.rules import block_length_lookup, train_number
@@ -37,7 +42,7 @@ from btp.problem.timetable import empty_result, subset
 
 log = logging.getLogger(__name__)
 
-DEFAULTS = {"max_merge_back": 3, "tag": None}
+DEFAULTS = {"max_merge_back": 3, "relax_window_to": 7200, "tag": None}
 
 
 def solve(instance, params):
@@ -93,18 +98,38 @@ class Directional:
         self.asg = instance.assignment
         tag = params["tag"]
         self.store = StateStore(os.path.join(config.STATE_DIR, f"directional_{tag}") if tag else None)
-        self.merges, self.statuses = [], []
+        self.merges, self.statuses, self.relaxed = [], [], []
+        self.flex = None                # a widened start window (s) while a segment is relaxed, else None
         range_stations = {s for k in range(self.start, self.end + 1) for s in self.seg[k]}
         length = block_length_lookup(instance.data.blocks, instance.data.block_lines)
         self.counters = chunk_counters(instance.data.schedule, range_stations, length)
         self.line_domain, stats = build_line_domains(instance.data.schedule, range_stations, instance.data.connections)
         log.info("lookahead: %s", stats)
+        self.single_pass, self.range_stations, self.length = single_pass, range_stations, length
+        self.start_bounds = self._bounds(instance.settings.flex_window)
+        if single_pass:
+            log.info("counter-flow trains with start windows from their origin: %d", len(self.start_bounds))
+
+    def _bounds(self, flex):
+        """Single pass: the counter-flow trains' start windows for this flex (assignment.counterflow_windows)."""
+        if not self.single_pass:
+            return None
+        position = {}
+        for stations in self.inst.segments:
+            for s in stations:
+                position.setdefault(s, len(position))
+        return counterflow_windows(self.inst.data.schedule, self.range_stations, position, self.counters, self.length,
+                                   flex)
 
     # ------------------------------------------------------------------ one solve
     def _solve(self, rows, pin_station, pinned, fixed):
-        result, stats = solve_slice(rows, self.inst.data, self.inst.settings, pinned=pinned, pin_station=pin_station,
+        settings, bounds = self.inst.settings, self.start_bounds
+        if self.flex is not None:
+            settings, bounds = dataclasses.replace(settings, flex_window=self.flex), self._bounds(self.flex)
+        result, stats = solve_slice(rows, self.inst.data, settings, pinned=pinned, pin_station=pin_station,
                                     fixed=fixed, distance_offset=segment_offsets(rows, self.counters),
-                                    line_domain=self.line_domain, true_origins=self.true_origins)
+                                    line_domain=self.line_domain, true_origins=self.true_origins,
+                                    start_bounds=bounds)
         self.statuses.append(stats["status"])
         return result
 
@@ -211,12 +236,38 @@ class Directional:
                 except NoSolution:
                     continue
             if obj is None:
-                raise
-            note = f"pass {pass_name}: segments {window[0]}..{window[1]} merged after segment {k} was infeasible alone"
-            self.store.replace_after_merge(pass_name, range(window[0], window[1] + 1), obj, note)
-            self.merges.append(note)
+                obj = self._relaxed(pass_name, k, solve_window)
+            else:
+                note = f"pass {pass_name}: segments {window[0]}..{window[1]} merged after segment {k} was infeasible alone"
+                self.store.replace_after_merge(pass_name, range(window[0], window[1] + 1), obj, note)
+                self.merges.append(note)
         self.store.save(pass_name, k, obj)
         log.info("pass %s segment %d done in %.0f s", pass_name, k, time.time() - t0)
+
+    def _relaxed(self, pass_name, k, solve_window):
+        """Segment k alone with its start windows widened (2, 4, 8, ... x flex_window, at most relax_window_to s), after
+        merging could not make it feasible. Raises the last NoSolution if no widening helps (or relaxing is off)."""
+        flex, limit = self.inst.settings.flex_window, self.p.get("relax_window_to", 0)
+        error = NoSolution("INFEASIBLE", f"pass {pass_name} segment {k} is infeasible even merged with "
+                                         f"{self.p['max_merge_back']} neighbours")
+        while limit and flex < limit:
+            flex = min(2 * flex, limit)
+            self.flex = flex
+            log.info("segment %d of pass %s still infeasible; start windows widened to +/- %d s", k, pass_name, flex)
+            try:
+                obj = solve_window(k, k)
+            except NoSolution as err:
+                error = err
+                continue
+            finally:
+                self.flex = None
+            note = f"pass {pass_name}: segment {k} solved with start windows widened to +/- {flex} s"
+            self.relaxed.append(note)
+            if self.store.folder:
+                with open(os.path.join(self.store.folder, "merges.txt"), "a") as fh:
+                    fh.write(note + "\n")
+            return obj
+        raise error
 
     def run(self):
         asg = self.asg
@@ -238,7 +289,7 @@ class Directional:
         handoffs = self.handoff_consistency()
         log.info("handoffs: %s; combined table %d rows", handoffs, len(table))
         return Solution(table, info={"solves": len(self.statuses), "statuses": dict(Counter(self.statuses)),
-                                     "merges": self.merges, "handoffs": handoffs,
+                                     "merges": self.merges, "relaxed": self.relaxed, "handoffs": handoffs,
                                      **{f"pass_{name.lower()}_runs": len(final["Entry_Timings"])
                                         for name, final, _ in passes}})
 

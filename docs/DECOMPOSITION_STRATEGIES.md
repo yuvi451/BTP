@@ -60,7 +60,20 @@ A **cut** decides the segments; a **scheme** decides how they are solved:
 In both schemes, neighbouring segments share one block (overlap), the allowance counter is carried from segment to
 segment, lines that cannot complete a route are removed (lookahead), and an INFEASIBLE segment is solved again
 merged with up to `max_merge_back` neighbours (3 in two passes, 6 in a single pass). A segment that runs out of time
-(UNKNOWN) is not merged: that would only make the model bigger.
+(UNKNOWN) is not merged: that would only make the model bigger. A segment still INFEASIBLE after merging is solved
+alone again with its start windows widened (2, 4, 8 × 600 s, up to `relax_window_to` = 7200 s) instead of failing
+the run; every widening is listed in the run's `relaxed`, and the scoring still checks every start against ±600 s, so
+a widened start counts as a window violation.
+
+**Counter-flow trains in a single pass.** A train running against the sweep is decided destination-first: the
+segment that first meets it fixes its time there, and the segments towards its origin must fit the earlier part of
+its route before that time. On the real corridor the model's minimum times exceed the booked ones on most blocks
+(`validate_data`: 30,143 `run_below_model_minimum`), so anchoring the train at its booked time ±600 s there made its
+origin unreachable inside its own window: the first full-route runs of 29 Oct failed with INFEASIBLE segments (unpinned,
+the same windows were feasible). The single pass therefore gives such a train, where it is first decided at station s,
+the window [b0 − 600 + M(s), max(b(s), b0 + M(s)) + 600] instead of b(s) ± 600: b0 = its booked time at its first
+corridor station, M(s) = the model's minimum time from there to s, b(s) its booked time at s
+(`assignment.counterflow_windows`). Any timetable that meets its origin window passes s inside it.
 
 ## 2. Cutting along the trunk by a metric (strategies 5, 6, 7)
 
@@ -205,7 +218,9 @@ With threshold 1.5 (B = 9) every block is its own segment (6 segments); with 4.0
 | a block with 0 lines of its own | its parent block's lines (as the model) |
 | lines numbered above the line count | counted (the set of lines that exist, section 3) |
 | a train that starts or ends outside the corridor | not terminal at the corridor's end (whole-route test); its direction comes from its first and last corridor station |
-| a train running against the sweep (single pass) | decided downstream-first; its start window is kept at its true origin even when it is pinned; an INFEASIBLE segment is merged backwards (up to 6) |
+| a train running against the sweep (single pass) | decided downstream-first, inside the window it can reach from its origin (section 1); its start window is kept at its true origin even when it is pinned; an INFEASIBLE segment is merged backwards (up to 6), then relaxed |
+| a segment infeasible even after merging | solved alone with its start windows widened step by step up to ±7200 s; listed in `relaxed`, counted as window violations |
+| a timed segment that finds nothing in 600 s | goes on to its first feasible solution (up to 3600 s), status `FEASIBLE_AFTER_TIMEOUT` |
 | a segment that holds none of a train's blocks | the train is not scheduled there ("block-less"), but is held as an obstacle where an earlier segment decided it |
 | a block of a route in no segment that schedules the train | the train is added to a segment holding that block (hole filling) |
 | a train that revisits a station | left out of any solve where the revisit falls (the model keys nodes by station) |

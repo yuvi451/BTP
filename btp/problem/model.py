@@ -9,7 +9,8 @@ Constraints (docs/MATHS.md §1):
     2. minimum times   exit of a node = entry of the next; stay >= required halt; block time >= running time + 2 x
                        allowance
     3. start window    first entry within +/- flex_window of the booked start (not for pinned or held runs, except a
-                       pinned run starting here at its true origin: true_origins)
+                       pinned run starting here at its true origin: true_origins); start_bounds can replace the
+                       window at a given first node (the single pass's counter-flow trains)
     4. no overlap      per physical node (A-B = B-A) and line: no two runs at once, every run repeated on each
                        weekday it runs and once more a week later (the timetable repeats weekly)
 Objective: total journey time. Hand-overs between segments add: pin_boundary, hold_fixed, restrict_lines.
@@ -37,10 +38,12 @@ class TimetableModel:
     true_origins     number -> the first station of the train's whole route; a run whose first node here is
                      that station keeps its start window even if it is pinned (single-pass decomposition: the
                      segment holding the origin is solved after the segments downstream of it)
+    start_bounds     number -> {station: (earliest, latest)} for day 0: where a run's first node here is listed, its
+                     entry there is held in these bounds instead of booked +/- flex_window
     """
 
     def __init__(self, runs, prep, pairs, flex_window=600, pinned=None, fixed_runs=(), distance_offset=None,
-                 true_origins=None):
+                 true_origins=None, start_bounds=None):
         self.runs = [(int(n), int(d)) for n, d in runs]
         self.names = [f"{n}_{d}" for n, d in self.runs]
         self.prep = prep
@@ -49,6 +52,7 @@ class TimetableModel:
         self.fixed_runs = set(fixed_runs)
         self.distance_offset = dict(distance_offset or {})
         self.true_origins = true_origins or {}
+        self.start_bounds = start_bounds or {}
         self.model = cp_model.CpModel()
         self.pairs = {}                       # (node, next node) -> [(line, line)] allowed
         self.entry, self.exit, self.duration, self.line, self.choice = {}, {}, {}, {}, {}
@@ -128,10 +132,13 @@ class TimetableModel:
                 continue
             if name in self.fixed_runs:
                 continue
-            first = self.entry[name][self.nodes(name)[0]]
-            booked = self.prep.starting_time[train] + DAY * day
-            m.Add(first >= booked - self.flex_window)
-            m.Add(first <= booked + self.flex_window)
+            node = self.nodes(name)[0]
+            bounds = self.start_bounds.get(train, {}).get(node)
+            if bounds is None:
+                booked = self.prep.starting_time[train]
+                bounds = (booked - self.flex_window, booked + self.flex_window)
+            m.Add(self.entry[name][node] >= int(bounds[0]) + DAY * day)
+            m.Add(self.entry[name][node] <= int(bounds[1]) + DAY * day)
 
     def _no_overlap(self):
         """4. No two runs on one line of one physical station / block at once, on the repeating week."""

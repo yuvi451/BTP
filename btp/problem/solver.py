@@ -55,7 +55,7 @@ def model_runs(selection) -> list:
 def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinned: dict | None = None,
                 pin_station: str | None = None, fixed: dict | None = None,
                 distance_offset: dict | None = None, line_domain: dict | None = None,
-                true_origins: dict | None = None) -> tuple[dict, dict]:
+                true_origins: dict | None = None, start_bounds: dict | None = None) -> tuple[dict, dict]:
     """Schedule every train of `slice_df` (rows of the schedule at the stations to solve).
 
     pinned          result dict of earlier segments of the same pass, or None
@@ -64,6 +64,7 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
     distance_offset number -> allowance counter at the run's first block here
     line_domain     number -> {node: (allowed lines, previous node, next node)} (lookahead), or None
     true_origins    number -> first station of the whole route; keeps the start window there even when pinned
+    start_bounds    number -> {station: (earliest, latest)}: replaces booked +/- flex_window where the run starts here
     Returns (result dict, stats dict). Raises NoSolution if CP-SAT finds no timetable.
     """
     t0 = time.time()
@@ -78,7 +79,7 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
     tm = TimetableModel(runs, prep, connection_rules(prep, runs, schedule, data.connections),
                         flex_window=settings.flex_window, pinned=pinned,
                         fixed_runs=set(fixed["Entry_Timings"]) if fixed else (), distance_offset=distance_offset,
-                        true_origins=true_origins)
+                        true_origins=true_origins, start_bounds=start_bounds)
     if line_domain:
         tm.restrict_lines(line_domain)
     if pinned is not None:

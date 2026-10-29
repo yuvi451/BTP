@@ -12,9 +12,10 @@ measure of how well this works. EXPERIMENTAL: not yet validated on the real data
 from btp.approaches.directional import Directional
 
 ALL_FORWARD = True
-DEFAULTS = {"max_merge_back": 6}
+DEFAULTS = {"max_merge_back": 6, "relax_window_to": 7200}
 
 
 def run(instance, params):
-    return Directional(instance, {"max_merge_back": params["max_merge_back"], "tag": params.get("tag")},
+    return Directional(instance, {"max_merge_back": params["max_merge_back"], "relax_window_to": params["relax_window_to"],
+                       "tag": params.get("tag")},
                        single_pass=True).run()
