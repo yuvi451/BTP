@@ -2,11 +2,39 @@
 
 Everything is controlled by environment variables and the config file; no path is written in the code.
 
-## Set up once
+## The IEOR lab cluster (SLURM, Apptainer, Python 3.10)
+
+Head node `10.150.224.121`: edit, submit and read results there, never solve there. Jobs run on compute nodes inside
+the lab image `/opt/shared/containers/lab_base_image.sif` (Python 3.10, no libraries), one core each.
+
+From the laptop, the code and (only with the data owner's permission) the data, into a private folder:
+```
+rsync -a --exclude .venv --exclude archive --exclude output --exclude results --exclude '__pycache__' \
+      --exclude .pytest_cache BTP/ USER@10.150.224.121:~/BTP/
+ssh USER@10.150.224.121 'chmod 700 ~/BTP'
+```
+Once, on the head node:
+```
+cd ~/BTP && mkdir -p ~/libs slurm_logs
+apptainer exec /opt/shared/containers/lab_base_image.sif python3 -m pip install --target $HOME/libs -r requirements.txt
+```
+Then every job is `scripts/slurm_job.sh` (submit it from `~/BTP`; logs in `slurm_logs/`):
+```
+sbatch --job-name=tests --time=01:00:00 --export=ALL,CMD=pytest,ARGS="-q" scripts/slurm_job.sh
+sbatch --job-name=smoke --time=01:00:00 --export=ALL,CMD=btp.tools.smoke,ARGS="--suite meeting" scripts/slurm_job.sh
+python3 scripts/job_list.py --suite meeting --instance hwh_stretch_0_30 --slurm     # the sbatch lines, one per variant
+squeue -u USER;  tail -30 slurm_logs/<name>_<jobid>.err
+```
+Results, states and reports stay in `~/BTP/results` and `~/BTP/output` (home, private, kept between jobs, so a
+tagged run resumes when resubmitted). Nothing is left on `/scratch`. `--time` and `--mem` on the sbatch line override
+the defaults of the script (48 h, 16 GB); give the large-segment variants (`parts7_*`, `priority_*`) more memory.
+On Python 3.10 pip installs pandas 2.x and `tomli`; the tests pass with it.
+
+## Any other machine
 
 ```
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt                 # Python >= 3.11
+.venv/bin/pip install -r requirements.txt                 # Python >= 3.10
 export BTP_DATA_DIR=/path/to/the/six/CRIS/csv/files         # read only; the data is under NDA
 export BTP_OUTPUT_DIR=/path/to/scratch/output               # analysis tables, segment lists, resumable states, reports
 export BTP_RESULTS_DIR=/path/to/results                     # one folder per run + the leaderboard

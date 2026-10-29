@@ -39,12 +39,17 @@ def git_state():
 
 
 def new_run_dir(results_dir, approach):
+    """A new folder results/<approach>/<timestamp>[_n]; safe when several jobs start in the same second."""
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    path, n = os.path.join(results_dir, approach, stamp), 1
-    while os.path.exists(path):
-        path, n = os.path.join(results_dir, approach, f"{stamp}_{n}"), n + 1
-    os.makedirs(config.guard_not_data_dir(path))
-    return path
+    os.makedirs(config.guard_not_data_dir(os.path.join(results_dir, approach)), exist_ok=True)
+    for n in range(1000):
+        path = os.path.join(results_dir, approach, stamp if n == 0 else f"{stamp}_{n}")
+        try:
+            os.mkdir(path)              # atomic: exactly one job gets each name
+            return path
+        except FileExistsError:
+            continue
+    raise RuntimeError(f"no free run folder name under {os.path.join(results_dir, approach)}")
 
 
 def _json(path, obj):

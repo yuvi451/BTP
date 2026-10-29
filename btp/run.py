@@ -10,7 +10,10 @@ approach. Results go to results/<approach>/<timestamp>/ (see btp/pipeline/runner
 """
 import argparse
 import logging
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:          # Python 3.10 (the lab image): the same parser as a package
+    import tomli as tomllib
 
 from btp import approaches, config
 from btp.pipeline.runner import run

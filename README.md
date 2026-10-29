@@ -13,7 +13,7 @@ and metrics, and one leaderboard.
 
 ```
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt          # Python >= 3.11
+.venv/bin/pip install -r requirements.txt          # Python >= 3.10 (the lab cluster: docs/RUNNING_ON_A_SERVER.md)
 ```
 The six CRIS CSVs go in `data/` (or point `BTP_DATA_DIR` at them): `Train_Schedule_Visualisation_4.csv`,
 `Train_Master.csv`, `Station_Line.csv`, `Line_Connections_4.csv`, `Blocksctn.csv`, `Blocksctn_Line.csv`.
