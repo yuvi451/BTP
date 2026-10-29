@@ -46,13 +46,13 @@ def network_tables(schedule, station_lines, blocks):
     block_stats = block_traffic.merge(blocks[["MAVBLCKSCTN", "MANNUMBLINES"]].drop_duplicates(), on="MAVBLCKSCTN",
                                       how="left")
     block_stats["single_track"] = block_stats["MANNUMBLINES"] == 1
-    block_stats = block_stats.sort_values("train_count", ascending=False)
+    block_stats = block_stats.sort_values("train_count", ascending=False, kind="stable")
     block_stats["canonical_block"] = block_stats["MAVBLCKSCTN"].map(canonical)
     physical = block_stats.groupby("canonical_block").agg(
         visit_count=("visit_count", "sum"), train_count=("train_count", "sum"),
         MANNUMBLINES=("MANNUMBLINES", "max"), directions=("MAVBLCKSCTN", "nunique")).reset_index()
     physical["single_track"] = physical["MANNUMBLINES"] == 1
-    physical = physical.sort_values("train_count", ascending=False)
+    physical = physical.sort_values("train_count", ascending=False, kind="stable")
 
     edges, degree = {}, {}
     for _, rows in schedule.groupby("MAVTRAINNUMBER"):
@@ -71,7 +71,7 @@ def network_tables(schedule, station_lines, blocks):
     station_stats["line_count"] = station_stats["line_count"].fillna(0).astype(int)
     station_stats["block_degree"] = station_stats["block_degree"].fillna(0).astype(int)
     station_stats["likely_junction"] = station_stats["block_degree"] > 2
-    station_stats = station_stats.sort_values("train_count", ascending=False)
+    station_stats = station_stats.sort_values("train_count", ascending=False, kind="stable")
 
     route_lengths = schedule.groupby("MAVTRAINNUMBER")["MAVSTTNCODE"].nunique().reset_index()
     route_lengths.columns = ["MAVTRAINNUMBER", "num_stations"]

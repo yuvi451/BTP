@@ -151,10 +151,6 @@ def test_no_solution_reports_status():
 from dataclasses import replace
 
 from btp.decomposition.analysis import stations_for_route
-from conftest import expected_csv
-
-
-CORE = ["Train", "Node", "Entry_Time", "Exit_Time", "Line_Assigned"]
 
 
 def corridor(data):
@@ -167,7 +163,8 @@ def test_blank_run_time_no_longer_crashes(tiny):
     sched["MANRUNTIME"] = sched["MANRUNTIME"].astype(float)
     sched.loc[sched["MAVBLCKSCTN"].isna(), "MANRUNTIME"] = float("nan")
     result, _ = solve_slice(corridor(replace(tiny, schedule=sched)), tiny, SolverSettings())
-    pd.testing.assert_frame_equal(result_to_frame(result), expected_csv("corridor.csv")[CORE], check_dtype=False)
+    reference, _ = solve_slice(corridor(tiny), tiny, SolverSettings())        # the same model: the same answer here
+    pd.testing.assert_frame_equal(result_to_frame(result), result_to_frame(reference), check_dtype=False)
 
 
 def test_fractional_minimum_time_is_a_clear_error(tiny):
@@ -188,7 +185,8 @@ def test_revisiting_train_is_left_out_instead_of_crashing(tiny):
     data = replace(tiny, schedule=sched, master=master)
     assert 12610 not in {t for t, _ in select_trains(corridor(data), master).runs}
     result, _ = solve_slice(corridor(data), data, SolverSettings())
-    pd.testing.assert_frame_equal(result_to_frame(result), expected_csv("corridor.csv")[CORE], check_dtype=False)
+    reference, _ = solve_slice(corridor(tiny), tiny, SolverSettings())        # as if the revisiting train were absent
+    pd.testing.assert_frame_equal(result_to_frame(result), result_to_frame(reference), check_dtype=False)
 
 
 def test_direction_uses_corridor_stations_only():

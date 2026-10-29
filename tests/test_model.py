@@ -12,7 +12,7 @@ from btp.problem.filtering import select_trains
 from btp.problem.model import TimetableModel
 from btp.problem.preprocessing import connection_rules, prepare
 from btp.problem.solver import SolverSettings, model_runs
-from conftest import TINY_SEGMENTS, SolveRecorder, expect
+from conftest import TINY_SEGMENTS, SolveRecorder, expect, expect_solves, expect_timetable
 
 PREPARED = ("trains", "route", "block_route", "starting_time", "min_halt", "min_run", "block_length",
             "super_block_section", "valid", "valid_lines", "day_movement")
@@ -58,7 +58,8 @@ def test_model_optima(tiny):
 
 @pytest.mark.parametrize("name", ["corridor", "monolithic", "directional"])
 def test_approach(tiny, name):
-    """Every solve builds the recorded model and gets the recorded result; the timetable passes the checks."""
+    """Every solve builds the recorded model and gets the recorded status and objective (within the gap); the timetable
+    has the recorded (train, node) pairs and passes the independent checks."""
     settings = SolverSettings()
     if name == "corridor":
         instance, module = route_instance(name, tiny, settings, "HWH-CSMT"), "monolithic"
@@ -67,8 +68,8 @@ def test_approach(tiny, name):
     approach, params = resolve(module)
     with SolveRecorder() as rec:
         solution = approach.solve(instance, params)
-    expect(f"{name}.solves.json", rec.solves)
-    expect(f"{name}.csv", solution.timetable)
+    expect_solves(f"{name}.solves.json", rec.solves, settings.relative_gap)
+    expect_timetable(f"{name}.csv", solution.timetable)
     if "handoffs" in solution.info:
         expect(f"{name}.handoffs.json", solution.info["handoffs"])
     metrics = evaluate(instance, solution.timetable)

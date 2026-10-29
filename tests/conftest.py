@@ -72,6 +72,30 @@ def expect(name, actual):
             assert actual == fh.read(), name
 
 
+def expect_solves(name, solves, relative_gap):
+    """The recorded solves, as far as they are the same on every machine: the same models (SHA-256) and statuses, and
+    objectives within the solver's relative gap. CP-SAT can return another equally good timetable on another CPU
+    architecture (recorded on Apple ARM; the lab cluster is Intel x86)."""
+    if RECORD:
+        return expect(name, solves)
+    with open(os.path.join(EXPECTED, name)) as fh:
+        recorded = json.load(fh)
+    assert [(s["model_sha256"], s["status"]) for s in plain(solves)] == [(s["model_sha256"], s["status"]) for s in recorded], name
+    for got, want in zip(solves, recorded):
+        if want["objective"] is not None:
+            assert abs(got["objective"] - want["objective"]) <= relative_gap * max(abs(want["objective"]), 1), name
+
+
+def expect_timetable(name, table):
+    """The recorded timetable's (train, node) pairs; with BTP_RECORD=1 the whole table is written (the tool tests read
+    it as an input). The times themselves can differ between machines (see expect_solves)."""
+    if RECORD:
+        return expect(name, table)
+    recorded = pd.read_csv(os.path.join(EXPECTED, name))
+    pairs = lambda df: set(zip(df["Train"].astype(str), df["Node"].astype(str)))
+    assert pairs(table) == pairs(recorded), name
+
+
 class SolveRecorder:
     """While active, records SHA-256 of the model proto, status and objective of every CP-SAT solve."""
 
