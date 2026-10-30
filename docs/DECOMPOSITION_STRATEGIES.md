@@ -2,7 +2,8 @@
 
 This is the explanation of the strategies compared after the meeting of 26 Oct: what each one does, as formulas,
 with a worked example and every edge case the code handles. Everything below is implemented and tested on the
-synthetic data. On the real data only the cuts have been previewed (counts, no solving; section 10).
+synthetic data, and was run on the whole corridor on 29–30 Oct: the results are in `docs/RESULTS.md` (only the two-pass
+decomposition produced a timetable).
 
 ## 0. What is compared, and how to run it
 

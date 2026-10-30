@@ -7,15 +7,13 @@ the model uses the pairs of the block's first station, un-flipped, at a train's 
 is physically right is unknown. `python -m btp.tools.check` reports pairs accepted only under this reading
 separately. The same fallback pairs also decide which lines the no-overlap rule covers at that station.
 
-## Needs a run on the real data
+## Run on the real data (29–30 Oct, docs/RESULTS.md)
 
-The current code has been verified on the synthetic data only. Run, in this order:
-1. `python -m btp.run --approach monolithic --approach directional --instance hwh_0_2` (minutes): the first
-   real-data check of the current code.
-2. `--instance hwh_0_19` (about 1 h per approach): decomposition against the one-model optimum on a stretch where
-   both finish, and the solve times of the current model.
-3. `--instance hwh_full` with a `tag` (many hours): the reference total for the whole corridor.
-4. The decomposition comparison: `docs/RUNNING_ON_A_SERVER.md`, "Suggested order" (`hwh_stretch_0_30` first).
+The whole corridor (1,211 trains) was run with all 18 variants on the lab cluster. Only the two-pass decomposition
+produced a timetable: valid, TA's checks clean, 5.9 % (first feasible) and 8.5 % (time-bound) below the WTT, in
+2.2 h and 3.3 h. Every single pass stopped at an infeasible segment; the basic division and priority groups did
+not solve their first piece. Not run yet: the one-model reference on a stretch (`--instance hwh_0_19`, about 1 h per
+approach), which gives the optimality gap of the decomposition where both finish.
 
 ## Known limits
 
@@ -33,9 +31,8 @@ The current code has been verified on the synthetic data only. Run, in this orde
 
 ## Speed
 
-The last whole-corridor runs took on the order of 18 hours on one laptop core, most of it in a dozen dense
-segments. The current model is about 3× smaller in variables and 2× in constraints than the one those runs used;
-its real-data solve times are not measured yet (step 2 above).
+The two-pass decomposition of the whole corridor takes 2.2 h (first feasible) and 3.3 h (time-bound, 600 s per
+segment) on one core of the lab cluster; most segments solve to optimality in seconds.
 
 | Idea | Expected effect | How |
 |---|---|---|
@@ -72,29 +69,24 @@ Each of these is a new file in `btp/approaches/`.
   table would be inconsistent.
 - Read a solve that found nothing within its time limit (status UNKNOWN) as "impossible".
 
-## The decomposition comparison (not yet run on the real data)
+## The decomposition comparison: what is open (docs/RESULTS.md)
 
-The 14 variants of suite `meeting` (docs/DECOMPOSITION_STRATEGIES.md) are ready; only their cuts have been previewed
-on the real data (counts). What to watch when they run:
-
-- **Single pass is experimental.** On 29 Oct the first full-route runs failed with INFEASIBLE segments: counter-flow
-  trains anchored at their booked time downstream could not then start inside their own window (the model's minimum
-  times exceed the booked ones). Fixed by the counter-flow windows (docs/DECOMPOSITION_STRATEGIES.md, section 1), with
-  window relaxation as the last resort. Read `merges`, `relaxed` and `window_violations` of every single-pass run.
-- **Segment size.** The distinct trains touching a segment are a median 141 (current cut) to 176 (metric cuts at
-  threshold 7) and up to about 392 whatever the cut: the busiest station alone carries that many. The basic division
-  has a median of 230 and a maximum of 422; priority groups have about 400 trains over the whole corridor each, so
-  their `timed` variants may stop on the time limit (UNKNOWN, recorded as a failure).
-- **Timed segments that find nothing** within 600 s go on to their first feasible solution (`FEASIBLE_AFTER_TIMEOUT`
-  in `statuses`); many of them mean the time limit is too short for that cut.
-- **`first_feasible`** gives a valid but rough timetable (trains may wait); compare feasibility, runtime and the
-  number of segments solved, not the total journey time against `timed`.
-- **Priority groups** can find no room for a later group (the start window of +/- 600 s is a hard constraint);
-  `max_merge_back` re-solves it together with the previous group.
-- **Thresholds and weights are choices**, not data: threshold 7, weights (1, 2, 3), delta 60 s. `cut_report` previews
-  any value in seconds.
+- **Single pass does not stay feasible on the real corridor**, whatever the cut. A counter-flow train is decided
+  destination-first, and in the dense first third of the corridor the times fixed from both sides of a window clash.
+  Tried and kept in the code: counter-flow windows reachable from the origin, merging (6 back), widened start
+  windows up to ±7200 s, the timeout fallback. Next: an infeasibility core (which pins clash) in one failing window;
+  then possibly a hand-over that does not fix a counter-flow train's times before the sweep reaches its origin, or a
+  repair step on the clashing stretch.
+- **Basic division and priority groups** did not solve their first piece (230 trains over 46 stations; about 400 over
+  the whole corridor). Possible: more parts / groups, several CP-SAT workers, a geographic cut inside each group.
+- **Two passes**: the forward trains gain more than the backward ones (pass A places them first); the time-bound
+  run narrows the gap. The optimality gap on a stretch (`hwh_0_19` against `monolithic`) is not measured yet.
+- **`first_feasible`** gives a valid but rough timetable (trains may wait); compare it with `timed` on feasibility
+  and runtime, not only on journey time.
+- **Thresholds and weights are choices**, not data: threshold 7, weights (1, 2, 3), delta 60 s.
 - **Running days.** 44 % of the corridor's trains run one day a week. The model and the checks handle frequencies
-  exactly; the cuts count a train once unless `day_weighted = true` (`m1_daily_first` in suite `extras`).
-- **Tests.** 2026-10-26 (Python 3.14, OR-Tools 9.15): `python -m pytest -q` gives all passed, and
-  `python -m btp.tools.smoke` 0 problems on all 18 variants. With another OR-Tools version the recorded one-model
-  timetables can differ by equally good optima (same objective).
+  exactly; the cuts count a train once unless `day_weighted = true`.
+- **Tests.** 2026-10-30: `python -m pytest -q` gives 102 passed on Python 3.14 (Apple ARM) and Python 3.10 (the lab
+  cluster, Intel), and `python -m btp.tools.smoke` 0 problems on all 18 variants. CP-SAT can return another equally
+  good timetable on another CPU architecture, so the tests compare model hashes, statuses, objectives within the
+  gap and (train, node) pairs rather than exact times.

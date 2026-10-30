@@ -30,6 +30,12 @@ tagged run resumes when resubmitted). Nothing is left on `/scratch`. `--time` an
 the defaults of the script (48 h, 16 GB); give the large-segment variants (`parts7_*`, `priority_*`) more memory.
 On Python 3.10 pip installs pandas 2.x and `tomli`; the tests pass with it.
 
+Memory measured on the whole corridor (29–30 Oct), to reserve no more than needed: a segment run uses 0.3–1.8 GB
+(the end-of-run scoring with the TA's workbooks about 1.2 GB on top of the data), a 7-part run about 1.4 GB, a priority
+run 4–5.5 GB. Reserve `--mem=4G` for segment runs, `8G` for `parts7_*`, `12G` for `priority_*`: a reservation blocks
+other users' jobs even when unused (SLURM cannot shrink a running job's reservation). The TA's own week expansion
+(`ta_validate --ta-week`) takes about 2 h per corridor timetable.
+
 ## Any other machine
 
 ```
