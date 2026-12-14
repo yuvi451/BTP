@@ -171,24 +171,6 @@ def _attach_spurs(segments, spur_attachment, train_count, station_trains, adjace
             log.info("segment %d: added %d station(s) to cover the blocks touching its spur stations", idx, len(add))
 
 
-def decompose(station_stats, edges, target, station_trains):
-    """Run the whole cut. Returns (segments, segments table, summary table)."""
-    train_count = dict(zip(station_stats["MAVSTTNCODE"], station_stats["train_count"]))
-    junctions = set(station_stats.loc[station_stats["likely_junction"], "MAVSTTNCODE"])
-    adjacency = build_graph(edges)
-    trunk, spurs, end_a, end_b = find_trunk(adjacency)
-    log.info("trunk %s <-> %s: %d stations, %d spur stations", end_a, end_b, len(trunk), len(spurs))
-    segments = build_segments(trunk, spurs, train_count, junctions, target, station_trains, adjacency=adjacency)
-    rows, summary = [], []
-    for idx, seg in enumerate(segments):
-        name = f"{seg['stations'][0]}-{seg['stations'][-1]}"
-        rows += [{"segment_index": idx, "segment_name": name, "station": st} for st in seg["stations"]]
-        summary.append({"segment_index": idx, "segment_name": name, "num_stations": len(seg["stations"]),
-                        "complexity_trains": seg["complexity"], "total_traffic": seg["traffic"],
-                        "contains_junction": any(st in junctions for st in seg["stations"])})
-    return segments, pd.DataFrame(rows), pd.DataFrame(summary)
-
-
 def station_trains_from_table(df):
     """station -> set of train numbers, from the analysis station_trains table (lists stored as text)."""
     return {st: set(ast.literal_eval(t) if isinstance(t, str) else t) for st, t in zip(df["MAVSTTNCODE"], df["trains"])}

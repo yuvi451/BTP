@@ -38,6 +38,21 @@ class SolverSettings:
                                       # feasible solution, up to this long (status FEASIBLE_AFTER_TIMEOUT); 0 = off
 
 
+MODES = ("timed", "first_feasible")
+
+
+def apply_mode(settings, mode, time_limit=None):
+    """Copy of the shared settings for a solving mode: 'timed' optimises each solve until the time limit or the gap,
+    'first_feasible' stops each solve at its first solution (the time limit is then only a cap). The mode is a setting
+    of the solver, not of a decomposition, so every cut is compared under the same rule."""
+    if mode not in MODES:
+        raise ValueError(f"unknown mode '{mode}' (use one of {MODES})")
+    changes = {"first_feasible": mode == "first_feasible"}
+    if time_limit is not None:
+        changes["time_limit"] = float(time_limit)
+    return dataclasses.replace(settings, **changes)
+
+
 class NoSolution(RuntimeError):
     """The solver found no timetable. status is the CP-SAT status name (INFEASIBLE, UNKNOWN = time limit hit)."""
 
@@ -55,7 +70,8 @@ def model_runs(selection) -> list:
 def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinned: dict | None = None,
                 pin_station: str | None = None, fixed: dict | None = None,
                 distance_offset: dict | None = None, line_domain: dict | None = None,
-                true_origins: dict | None = None, start_bounds: dict | None = None) -> tuple[dict, dict]:
+                true_origins: dict | None = None, start_bounds: dict | None = None,
+                hint: dict | None = None) -> tuple[dict, dict]:
     """Schedule every train of `slice_df` (rows of the schedule at the stations to solve).
 
     pinned          result dict of earlier segments of the same pass, or None
@@ -65,6 +81,7 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
     line_domain     number -> {node: (allowed lines, previous node, next node)} (lookahead), or None
     true_origins    number -> first station of the whole route; keeps the start window there even when pinned
     start_bounds    number -> {station: (earliest, latest)}: replaces booked +/- flex_window where the run starts here
+    hint            result dict the search starts from (a suggestion, not a constraint), or None
     Returns (result dict, stats dict). Raises NoSolution if CP-SAT finds no timetable.
     """
     t0 = time.time()
@@ -86,6 +103,8 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
         tm.pin_boundary(pinned, pin_station)
     if fixed is not None:
         tm.hold_fixed(fixed)
+    if hint is not None:
+        tm.add_hint(hint)
     tm.minimise_journey_time()
     t_build = time.time() - t0
 

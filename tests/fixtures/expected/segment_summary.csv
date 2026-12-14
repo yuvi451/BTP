@@ -1,6 +1,0 @@
-segment_index,segment_name,num_stations,complexity_trains,total_traffic,contains_junction
-0,CSMT-E,3,7,17,False
-1,E-D,2,12,19,True
-2,D-X,3,12,25,True
-3,C-B,2,11,22,False
-4,B-HWH,2,11,19,False

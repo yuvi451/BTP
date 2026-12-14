@@ -1,5 +1,5 @@
 #!/bin/bash
-# One btp command as a SLURM job on the IEOR lab cluster (docs/RUNNING_ON_A_SERVER.md). Submit from the project folder:
+# One btp command as a SLURM job on the IEOR lab cluster (README.md section 6.2). Submit from the project folder:
 #   sbatch --job-name=m1_first --export=ALL,ARGS="--approach m1_first --instance hwh_stretch_0_30" scripts/slurm_job.sh
 #   sbatch --job-name=tests --export=ALL,CMD=pytest,ARGS="-q" --time=01:00:00 scripts/slurm_job.sh
 # CMD is the module run with python3 -m (default btp.run), ARGS its arguments. --time / --mem on the sbatch line

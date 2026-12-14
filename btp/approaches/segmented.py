@@ -1,11 +1,11 @@
-"""Segmented: any cut, any scheme, either mode: the generic way to try a decomposition.
+"""Segmented: any cut, either scheme, either mode: the generic way to try a decomposition.
 
     cut      a module of btp/decomposition/cuts (where the segment boundaries go)
-    scheme   a module of btp/decomposition/schemes (how the segments are solved: two passes, one pass, ...)
+    scheme   'two_pass' (pass A the trains running with the trunk order, then pass B the others around them) or
+             'single_pass' (one sweep with both directions); both run btp.approaches.directional.Directional
     mode     'timed' (optimise each segment, stop at the time limit) or 'first_feasible' (stop at the first solution)
 
-A new decomposition is one new file in cuts/ (or schemes/) and one entry in experiments/config.toml; nothing here
-changes. The instance is a plain corridor (a 'route' instance, optionally a stretch of it with trunk_range) or a
+A new way of cutting is one new file in cuts/ and one entry in experiments/config.toml; nothing here changes. The instance is a plain corridor (a 'route' instance, optionally a stretch of it with trunk_range) or a
 segment instance (then the cut 'current' reuses its segments). Parameters of the cut and of the scheme go in
 cut_params / scheme_params. `tag` keeps the per-segment states so a stopped run resumes (use a new tag after any
 change; the instance name is appended, so one tag can be shared by variants run on several instances).
@@ -15,15 +15,21 @@ import logging
 
 import numpy as np
 
-from btp.decomposition import cuts, schemes
+from btp.approaches.directional import Directional
+from btp.decomposition import cuts
 from btp.decomposition.assignment import build_assignment, extend_segments
 from btp.decomposition.cuts.context import CutContext
 from btp.pipeline.metrics import wtt_journeys
-from btp.pipeline.modes import apply_mode
+from btp.problem.solver import apply_mode
 
 log = logging.getLogger(__name__)
 
 HARD_TRAINS = 140       # distinct trains from which the solves of the first whole-corridor run became slow
+
+# scheme -> its parameters and their defaults. A single pass merges further back: a train running against the sweep is
+# decided destination-first, so an infeasible segment usually needs earlier segments to give way.
+SCHEMES = {"two_pass": {"max_merge_back": 3, "relax_window_to": 7200},
+           "single_pass": {"max_merge_back": 6, "relax_window_to": 7200}}
 
 DEFAULTS = {"cut": "current", "cut_params": {}, "scheme": "two_pass", "scheme_params": {}, "mode": "timed",
             "time_limit": None, "tag": None}
@@ -31,7 +37,13 @@ DEFAULTS = {"cut": "current", "cut_params": {}, "scheme": "two_pass", "scheme_pa
 
 def solve(instance, params):
     cut_module, cut_params = cuts.resolve(params["cut"], params["cut_params"])
-    scheme_module, scheme_params = schemes.resolve(params["scheme"], params["scheme_params"])
+    if params["scheme"] not in SCHEMES:
+        raise KeyError(f"no scheme '{params['scheme']}' (have: {', '.join(SCHEMES)})")
+    single_pass = params["scheme"] == "single_pass"
+    unknown = set(params["scheme_params"]) - set(SCHEMES[params["scheme"]])
+    if unknown:
+        raise KeyError(f"scheme '{params['scheme']}': unknown parameter(s) {sorted(unknown)}")
+    scheme_params = {**SCHEMES[params["scheme"]], **params["scheme_params"]}
     settings = apply_mode(instance.settings, params["mode"], params["time_limit"])
 
     ctx = CutContext.from_instance(instance)
@@ -43,16 +55,16 @@ def solve(instance, params):
              len(segments), max(per_segment), int(np.median(per_segment)), HARD_TRAINS,
              sum(t > HARD_TRAINS for t in per_segment))
 
-    extended = extend_segments(segments)
+    extended = extend_segments(segments, instance.data.schedule)
     last = len(segments) - 1
     assignment = build_assignment(instance.data.schedule, segments, extended, 0, last,
-                                  all_forward=bool(getattr(scheme_module, "ALL_FORWARD", False)))
+                                  all_forward=single_pass)
     seg_instance = dataclasses.replace(
         instance, settings=settings, stations=sorted({s for seg in extended for s in seg}),
         trains=assignment.trains(0, last), segments=segments, extended=extended, start=0, end=last,
         assignment=assignment)
     tag = f"{params['tag']}_{instance.name}" if params["tag"] else None
-    solution = scheme_module.run(seg_instance, {**scheme_params, "tag": tag})
+    solution = Directional(seg_instance, {**scheme_params, "tag": tag}, single_pass=single_pass).run()
 
     solution.info.update(
         cut=params["cut"], cut_params=cut_params, scheme=params["scheme"], mode=params["mode"],

@@ -10,6 +10,7 @@ from btp.decomposition.cuts.common import clean, greedy_cuts, min_budget, segmen
 from btp.decomposition.cuts.context import CutContext
 from btp.pipeline.instances import route_instance
 from btp.problem.solver import SolverSettings
+from conftest import doc_code
 
 CUTS = os.path.dirname(cuts.__file__)
 
@@ -110,16 +111,17 @@ def test_visit_kinds(ctx):
 
 
 def test_a_new_cut_file_is_found_and_used(ctx):
-    """Copy the template, run it: no other file changes."""
+    """The cut of README.md saved as a new file is found and gives a valid cut: no other file changes."""
     path = os.path.join(CUTS, "tmp_new_cut_for_test.py")
     try:
-        with open(os.path.join(CUTS, "_template.py")) as src, open(path, "w") as dst:
-            dst.write(src.read())
+        with open(path, "w") as dst:
+            dst.write(doc_code("### A new cut"))
         importlib.invalidate_caches()
         assert "tmp_new_cut_for_test" in cuts.available()
-        module, params = cuts.resolve("tmp_new_cut_for_test")
+        module, params = cuts.resolve("tmp_new_cut_for_test", {"n": 2})
         segments = module.cut(ctx, params)
         cuts.validate_segments(segments, set(ctx.position))
+        assert len(segments) == 3                   # 7 trunk stations, a boundary at positions 2 and 4
     finally:
         os.remove(path)
         sys.modules.pop("btp.decomposition.cuts.tmp_new_cut_for_test", None)

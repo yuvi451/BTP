@@ -7,7 +7,7 @@ Corridor HWH - B - C - D - E - F - CSMT with a spur D - X. It is built to exerci
   * a station (CSMT) whose connection rows name line 4 but whose Station_Line lists 3 lines;
   * no arrival rows for (CSMT, F-CSMT): the model's un-flipped last-station fallback;
   * trains filtered out for each reason (number starting with 3, not in Train_Master);
-    (a train revisiting a station is NOT included: the original code crashes on it, see docs/OPEN_ISSUES.md, Known limits);
+    (a train revisiting a station is NOT included: the original code crashes on it, see README.md section 3.3);
   * multi-day and single-day trains, a train crossing midnight, crew / loco / reversal flags;
   * a non-numeric train number in Train_Master, as in the real file (forces a text column).
 

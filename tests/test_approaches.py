@@ -6,11 +6,9 @@ import dataclasses
 import pytest
 
 from btp.approaches import priority_groups, segmented
-from btp.decomposition import schemes
 from btp.pipeline.instances import route_instance
 from btp.pipeline.metrics import evaluate
-from btp.pipeline.modes import apply_mode
-from btp.problem.solver import SolverSettings
+from btp.problem.solver import SolverSettings, apply_mode
 
 
 @pytest.fixture(scope="module")
@@ -69,7 +67,9 @@ def test_single_pass_assignment_has_no_second_pass(corridor):
 
 def test_unknown_names_fail_early(corridor):
     with pytest.raises(KeyError):
-        schemes.resolve("no_such_scheme")
+        segmented.solve(corridor, {**segmented.DEFAULTS, "scheme": "no_such_scheme"})
+    with pytest.raises(KeyError):
+        segmented.solve(corridor, {**segmented.DEFAULTS, "scheme_params": {"no_such_parameter": 1}})
     with pytest.raises(KeyError):
         segmented.solve(corridor, {**segmented.DEFAULTS, "cut": "no_such_cut"})
 

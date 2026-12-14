@@ -8,7 +8,7 @@ import pandas as pd
 
 from btp.problem.rules import canonical
 
-#The two reference trains whose real routes bracket the corridor's stations.
+# The two reference trains whose real routes bracket the corridor's stations.
 REFERENCE_TRAINS = (12261, 12262)
 
 

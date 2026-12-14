@@ -4,7 +4,7 @@ Built once per run from an instance (CutContext.from_instance). Everything is de
 rows and the six input tables, through the same rules as the model (btp.problem.rules), so a cut and the solve see the
 same corridor.
 
-Congestion tables (docs/DECOMPOSITION_STRATEGIES.md); d = running days a week of a train:
+Congestion tables (README.md section 4.1); d = running days a week of a train:
   trains_per_line   distinct trains at a station / on a block, divided by the lines that exist there
                     (day_weighted: a train counts d/7)
   type_weights      per station: sum over trains of the weight of the visit (passing / stopping / starting or ending

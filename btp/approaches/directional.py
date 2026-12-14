@@ -19,7 +19,7 @@ Parameters
     tag              keep per-segment states in output/state/directional_<tag>/ so a stopped run resumes by
                      running it again (a new tag starts fresh); none = keep them in memory
 
-Directional(..., single_pass=True) is the single-pass scheme (btp/decomposition/schemes/single_pass.py): pass A only,
+Directional(..., single_pass=True) is the single-pass scheme of btp/approaches/segmented.py: pass A only,
 with an assignment that treats every train as running with the sweep, and each train's start window kept at its true
 origin even when it is pinned.
 """

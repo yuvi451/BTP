@@ -8,12 +8,13 @@ import pytest
 
 from btp import config
 from btp.problem.data import read_master
-from btp.tools import check, compare_with_railway, export_original_format, ta_validate, validate_data
+from btp.problem import ta_validate
+from btp.tools import check, compare_with_railway, validate_data
 from conftest import EXPECTED, TINY_DATA, expect
 
 DIRECTIONAL = os.path.join(EXPECTED, "directional.csv")
 MONOLITHIC = os.path.join(EXPECTED, "monolithic.csv")
-#Lines that name files or times of day, which differ between runs.
+# Lines that name files or times of day, which differ between runs.
 SKIP = re.compile(r"OUR TIMETABLE|our timetable:|violation rows written|saved|Details:|Summary:|^\s*$")
 
 
@@ -51,16 +52,27 @@ def test_check_reports_violations(tmp_path, capsys):
     assert (tmp_path / "check_bad_violations.csv").exists()
 
 
+def test_check_reads_the_ta_layout(tmp_path, capsys):
+    """A workbook in the TA's layout is read back into our table unchanged and checked; --complete compares station
+    lists with the booking (the 2 booked trains the model's filter drops are missing, nothing else differs)."""
+    table = pd.read_csv(DIRECTIONAL).astype({"Train": str, "Node": str})
+    cols = ["Train", "Node", "Entry_Time", "Exit_Time", "Line_Assigned"]
+    back = ta_validate.from_ta_format(ta_validate.to_ta_format(table))
+    pd.testing.assert_frame_equal(back[cols].sort_values(cols[:2]).reset_index(drop=True),
+                                  table[cols].sort_values(cols[:2]).reset_index(drop=True), check_dtype=False)
+    path = tmp_path / "ta.xlsx"
+    ta_validate.to_ta_format(table).to_excel(path, index=False)
+    s, r, ta = check.main(["--input", str(path), "--complete", "--data", TINY_DATA])
+    assert s["structural_problems"] == s["weekly"]["overlaps"] == r["violations"] == ta["ta_block_overlaps"] == 0
+    out = capsys.readouterr().out
+    assert "VERDICT: feasible" in out and re.search(r"missing_train\s+2\n", out)
+    assert all(re.search(rf"{k}\s+0\n", out) for k in ("skipped_station", "extra_station", "order", "ends"))
+
+
 def test_compare_with_railway(capsys, reports):
     compare_with_railway.main(["--input", DIRECTIONAL, "--data", TINY_DATA])
     expect("tool_compare_with_railway.txt", printed(capsys))
     expect("tool_compare_with_railway_per_train.csv", saved(reports, "comparison_vs_railway_per_train"))
-
-
-def test_export_original_format(capsys, reports):
-    export_original_format.main(["--input", DIRECTIONAL, "--data", TINY_DATA])
-    expect("tool_export_original_format.txt", printed(capsys))
-    expect("tool_export_original_format.csv", saved(reports, "timetable_original_format"))
 
 
 def test_validate_data(capsys, reports):
@@ -101,16 +113,18 @@ def test_ta_validate_finds_overlaps(tmp_path):
     assert counts["ta_block_overlaps"] > 0 and counts["ta_station_overlaps"] > 0
 
 
-def test_ta_validate_command(capsys, reports):
-    counts = ta_validate.main(["--input", DIRECTIONAL, "--data", TINY_DATA])
-    assert counts["ta_block_overlaps"] == counts["ta_station_overlaps"] == 0
+def test_check_with_the_tas_own_week_expansion(tmp_path, capsys):
+    path = tmp_path / "directional.csv"
+    path.write_text(open(DIRECTIONAL).read())
+    _, _, counts = check.main(["--input", str(path), "--ta-week", "--data", TINY_DATA])
+    assert counts["week_rows"] > 0 and counts["ta_block_overlaps"] == counts["ta_station_overlaps"] == 0
     assert "WARNING" not in capsys.readouterr().out
-    assert glob.glob(str(reports / "ta_validation_*" / ta_validate.OURS_FILE))
+    assert (tmp_path / "ta_directional" / ta_validate.OURS_FILE).exists()
 
 
 def test_cut_report(capsys, tmp_path, monkeypatch):
     """Every segmented variant of the meeting suite previews on the synthetic corridor; the worked example of
-    docs/DECOMPOSITION_STRATEGIES.md (M3, threshold 2.5) gives its four segments."""
+    README.md section 4.1 (M3, threshold 2.5) gives its four segments."""
     from btp.tools import cut_report
     monkeypatch.setattr(config, "DECOMPOSITION_DIR", str(tmp_path))
     cut_report.main(["--instance", "tiny_corridor", "--suite", "meeting", "--cut", "metric_m3", "--param", "threshold=2.5"])

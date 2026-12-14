@@ -1,4 +1,4 @@
-"""S1: cut at the junctions of the trunk (stations with more than two physical blocks).
+"""Junctions: cut at the junctions of the trunk (stations with more than two physical blocks).
 
 On this corridor there are few junctions, so the stretches between them are far too big to solve; max_trains > 0
 therefore splits every stretch that touches more than that many distinct trains (a greedy walk in trunk order).

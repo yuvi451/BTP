@@ -2,7 +2,7 @@
 data/
 output/
 results/
-archive/
+reports/
 slurm_logs/
 __pycache__/
 .pytest_cache/

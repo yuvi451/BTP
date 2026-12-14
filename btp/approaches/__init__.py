@@ -1,6 +1,6 @@
 """Approaches: one module per approach, discovered automatically.
 
-The contract (see docs/ADDING_AN_APPROACH.md):
+The contract (README.md, section 8):
 
     DEFAULTS = {...}                                   # optional: parameters and their default values
     def solve(instance, params) -> Solution: ...       # required

@@ -3,8 +3,8 @@ boundaries fall. Counts only; the segment list is written to output/decompositio
 
 Usage:
     python -m btp.tools.cut_report --suite meeting --instance hwh_corridor
-    python -m btp.tools.cut_report --approach m3_timed --approach m1_timed --instance hwh_stretch_0_60
-    python -m btp.tools.cut_report --cut metric_m3 --param threshold=13 --param rule=valley --instance hwh_stretch_0_60
+    python -m btp.tools.cut_report --approach m3_timed --approach m1_timed --instance hwh_stretch_0_30
+    python -m btp.tools.cut_report --cut metric_m3 --param threshold=13 --param rule=valley --instance hwh_stretch_0_30
 
 It also prints the trains by running days a week and the share of passing / stopping / terminal visits. An approach
 must be a 'segmented' variant of the config (its cut and cut_params are used). 'distinct trains' is the

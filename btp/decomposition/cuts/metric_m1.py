@@ -3,7 +3,7 @@
 Congestion of a station = distinct trains there / lines that exist there (day_weighted: a train running d days a week
 counts d/7). A segment's load is the sum over its stations; a segment is closed when its load would exceed threshold x
 the median station load (or give n_segments). rule 'valley' moves the boundaries to the quietest stations. See
-metric_cuts in common.py and docs/DECOMPOSITION_STRATEGIES.md.
+metric_cuts in common.py and README.md section 4.1.
 """
 from btp.decomposition.cuts.common import metric_cuts, segments_from_cuts
 

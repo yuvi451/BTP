@@ -1,4 +1,4 @@
-"""Train-priority decomposition (S4): solve the trains in groups by importance, each group around the earlier ones.
+"""Train-priority decomposition: solve the trains in groups by importance, each group around the earlier ones.
 
 Rank the trains by `key`, cut the ranking into `groups` groups of equal size, and solve group g over the whole
 instance with the runs of groups 1..g-1 held fixed as obstacles. groups = 1 is the one-model solve; more groups are
@@ -16,9 +16,8 @@ import math
 import pandas as pd
 
 from btp.approaches import Solution
-from btp.pipeline.modes import apply_mode
 from btp.problem.rules import required_halts, running_days, train_number
-from btp.problem.solver import NoSolution, solve_slice
+from btp.problem.solver import NoSolution, apply_mode, solve_slice
 from btp.problem.timetable import empty_result, result_to_frame, subset
 
 DEFAULTS = {"groups": 3, "key": "route_length", "descending": True, "max_merge_back": 2, "mode": "timed",

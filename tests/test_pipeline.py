@@ -2,14 +2,13 @@
 import importlib
 import json
 import os
-import shutil
 import sys
 
 import pytest
 
 import btp.approaches
 from btp import compare, run
-from conftest import TINY_DATA, TINY_SEGMENTS
+from conftest import TINY_DATA, TINY_SEGMENTS, doc_code
 
 APPROACHES = os.path.dirname(btp.approaches.__file__)
 
@@ -39,16 +38,13 @@ def solve(instance, params):
 
 @pytest.fixture
 def new_approach():
-    """Write btp/approaches/<name>.py for the test and remove it afterwards."""
+    """Write btp/approaches/<name>.py (default: the minimal approach of README.md) and remove it afterwards."""
     written = []
 
     def write(name, source=None):
         path = os.path.join(APPROACHES, f"{name}.py")
-        if source is None:
-            shutil.copy(os.path.join(APPROACHES, "_template.py"), path)
-        else:
-            with open(path, "w") as fh:
-                fh.write(source)
+        with open(path, "w") as fh:
+            fh.write(source if source is not None else doc_code("### A new approach"))
         written.append(name)
         importlib.invalidate_caches()
         return name
@@ -90,8 +86,8 @@ def records(run_dir):
         return {r["instance"]: r for r in json.load(fh)}
 
 
-def test_template_copy_runs_end_to_end(new_approach, cfg, tmp_path):
-    name = new_approach("zz_e2e_template")
+def test_minimal_approach_runs_end_to_end(new_approach, cfg, tmp_path):
+    name = new_approach("zz_e2e_minimal")
     [run_dir] = run.main(["--approach", name, "--instance", "tiny", "--instance", "tiny_corridor",
                           "--config", cfg, "--results", str(tmp_path / "res")])
     recs = records(run_dir)
@@ -165,7 +161,7 @@ def test_unknown_names_fail_early(cfg, tmp_path):
 
 
 def test_leaderboard_takes_the_newest_run_whole(tmp_path):
-    from btp.pipeline.leaderboard import collect
+    from btp.compare import collect
     for run_name, status, err, obj in (("20260101_000000", "failed", "old crash", None), ("20260102_000000", "ok", None, 5.0)):
         d = tmp_path / "a" / run_name / "inst"
         d.mkdir(parents=True)

@@ -56,6 +56,32 @@ def test_model_optima(tiny):
     expect("model_optima.json", optima)
 
 
+
+def test_hint_sets_every_variable(tiny):
+    """A timetable hinted back into the model gives a value to every variable, and CP-SAT accepts it as it is (repair
+    starts each step from the current timetable; a partial hint left most real-corridor steps with nothing in 120 s)."""
+    rows = corridor_rows(tiny)
+    sel = select_trains(rows, tiny.master)
+    runs = model_runs(sel)
+    build = lambda: TimetableModel(runs, (prep := prepare(runs, rows, sel, tiny)), connection_rules(prep, runs, rows, tiny.connections))
+    tm = build()
+    tm.minimise_journey_time()
+    solver = cp_model.CpSolver()
+    solver.parameters.num_search_workers = 1
+    assert solver.Solve(tm.model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+    value = lambda d: {n: {k: solver.Value(v) for k, v in nodes.items()} for n, nodes in d.items()}
+    result = {"Entry_Timings": value(tm.entry), "Exit_Timings": value(tm.exit), "Line_Assigned": value(tm.line)}
+    again = build()
+    again.add_hint(result)
+    proto = again.model.Proto()
+    assert len(set(proto.solution_hint.vars)) == len(proto.variables)
+    again.minimise_journey_time()
+    check = cp_model.CpSolver()
+    check.parameters.num_search_workers = 1
+    check.parameters.fix_variables_to_their_hinted_value = True
+    assert check.Solve(again.model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+    assert check.ObjectiveValue() == solver.ObjectiveValue()
+
 @pytest.mark.parametrize("name", ["corridor", "monolithic", "directional"])
 def test_approach(tiny, name):
     """Every solve builds the recorded model and gets the recorded status and objective (within the gap); the timetable

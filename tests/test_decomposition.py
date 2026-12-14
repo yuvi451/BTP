@@ -1,12 +1,10 @@
 """The decomposition: network tables, the segment cut, the assignment of trains to segments, the lookahead
 domains and the allowance counters, on the synthetic data."""
-import pandas as pd
 import pytest
 
 from btp.decomposition.analysis import network_tables, stations_for_route
 from btp.decomposition.assignment import chunk_counters
 from btp.decomposition.lookahead import build_line_domains
-from btp.decomposition.segments import decompose, station_trains_from_table
 from btp.pipeline.instances import segment_instance
 from btp.problem.rules import block_length_lookup
 from btp.problem.solver import SolverSettings
@@ -21,14 +19,6 @@ def test_network_tables(tiny, route):
         sched, lines = sched[sched["MAVSTTNCODE"].isin(stations)], lines[lines["MAVSTTNCODE"].isin(stations)]
     for name, df in network_tables(sched, lines, tiny.blocks).items():
         expect(f"analysis_{name}_{route or 'all'}.csv", df)
-
-
-def test_segments_reproduce_the_tiny_segment_file(tiny):
-    tables = network_tables(tiny.schedule, tiny.station_lines, tiny.blocks)
-    _, rows, summary = decompose(tables["station_stats"], tables["edges"], 6,
-                                 station_trains_from_table(tables["station_trains"]))
-    pd.testing.assert_frame_equal(rows.reset_index(drop=True), pd.read_csv(TINY_SEGMENTS))
-    expect("segment_summary.csv", summary)
 
 
 def test_assignment_lookahead_counters(tiny):

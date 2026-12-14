@@ -12,8 +12,7 @@ DATA_DIR = os.environ.get("BTP_DATA_DIR", os.path.join(PROJECT_DIR, "data"))
 OUTPUT_DIR = os.environ.get("BTP_OUTPUT_DIR", os.path.join(PROJECT_DIR, "output"))
 RESULTS_DIR = os.environ.get("BTP_RESULTS_DIR", os.path.join(PROJECT_DIR, "results"))
 
-ANALYSIS_DIR = os.path.join(OUTPUT_DIR, "analysis")            # station tables (btp.tools.analyze)
-DECOMPOSITION_DIR = os.path.join(OUTPUT_DIR, "decomposition")  # segments.csv (btp.tools.segments)
+DECOMPOSITION_DIR = os.path.join(OUTPUT_DIR, "decomposition")  # segment lists (btp.tools.cut_report)
 STATE_DIR = os.path.join(OUTPUT_DIR, "state")                  # resumable per-segment solver states
 REPORTS_DIR = os.path.join(OUTPUT_DIR, "reports")              # per-train tables and validation reports
 DEFAULT_CONFIG = os.path.join(PROJECT_DIR, "experiments", "config.toml")

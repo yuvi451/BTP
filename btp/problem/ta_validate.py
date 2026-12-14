@@ -1,32 +1,30 @@
 """Run the TA's overlap checks (reference/block_overlap.py, used unchanged) on one of our timetables. Counts only.
 
 The TA's file calls its own functions with laptop paths when it is imported, so it cannot be imported or run as it
-stands: its functions are taken out of the file with ast and run as written. Around them this tool does what the TA's
+stands: its functions are taken out of the file with ast and run as written. Around them this module does what the TA's
 script does by hand:
   1. our table (one row per node) -> MIP_Output_BTP.xlsx, the layout his day_to_week reads: one row per station visit
      with exactly his ten columns (Train, Prev_Block, Prev_Block_Line, Station, Station_Line, Next_Block,
      Next_Block_Line, Entry_Time, Exit_Time, Block_Exit_Time = the next station's entry), his script's input;
   2. the week expansion -> MIP_Output_modified.xlsx: a copy per running day of Train_Master MAVDAYSOFSRVC with times
      + 86400 * day, and a '_Week_Up' copy + 604800. By default a vectorised copy of his day_to_week (identical output,
-     tests/test_tools.py checks it against his); --ta-week runs his own, which appends row by row (hours on the corridor);
+     tests/test_tools.py checks it against his); ta_week=True runs his own, which appends row by row (hours on the corridor);
   3. his overlap() (blocks) and station_overlap(), whose printed conflict rows are counted.
-His checks compare each row only with the row just before it; btp.tools.check does the complete overlap check.
-
-Usage: python -m btp.tools.ta_validate --input solution.csv [--ta-week] [--validator reference/block_overlap.py]
-The two workbooks and his listings go to output/reports/ (data-derived: gitignored); only counts are printed.
+His checks compare each row only with the row just before it; btp/problem/checks.py does the complete overlap check.
+Used by the scoring of every run (btp/pipeline/metrics.py) and by python -m btp.tools.check (--ta-week: his own
+day_to_week). Pitfall of his day_to_week: it matches trains by comparing Train_Master's train column with text; when
+every value of that column is numeric, pandas reads numbers, no train matches, the week table is empty and both checks
+print nothing, which looks like a pass. The default expansion reads train numbers as text.
 """
-import argparse
 import ast
 import contextlib
 import io
 import os
 import re
-import time
 
 import pandas as pd
 
 from btp import config
-from btp.tools import common
 
 COLUMNS = ["Train", "Prev_Block", "Prev_Block_Line", "Station", "Station_Line", "Next_Block", "Next_Block_Line",
            "Entry_Time", "Exit_Time", "Block_Exit_Time"]
@@ -48,6 +46,17 @@ def to_ta_format(ours):
     prev = blocks.rename(columns={"Node": "Prev_Block", "Line_Assigned": "Prev_Block_Line"}).assign(k=lambda x: x["k"] + 1)
     out = out.merge(prev[["Train", "k", "Prev_Block", "Prev_Block_Line"]], on=["Train", "k"], how="left")
     return out[COLUMNS].reset_index(drop=True)
+
+
+def from_ta_format(ta):
+    """The inverse of to_ta_format: our one-row-per-node table from one row per station visit (the station from
+    Entry_Time to Exit_Time on Station_Line, the block after it from Exit_Time to Block_Exit_Time on Next_Block_Line)."""
+    ta = ta.astype({"Train": str})
+    names = ["Train", "Node", "Entry_Time", "Exit_Time", "Line_Assigned"]
+    st = ta[["Train", "Station", "Entry_Time", "Exit_Time", "Station_Line"]].set_axis(names, axis=1)
+    bl = ta.dropna(subset=["Next_Block"])[["Train", "Next_Block", "Exit_Time", "Block_Exit_Time", "Next_Block_Line"]]
+    out = pd.concat([st, bl.set_axis(names, axis=1)]).astype({"Node": str})
+    return out.sort_values(["Train", "Entry_Time", "Exit_Time"], kind="stable").reset_index(drop=True)
 
 
 def expand_week(table, master):
@@ -116,34 +125,3 @@ def validate(table, master, workdir, validator=TA_FILE, ta_week=False):
         fh.write("=== overlap() (blocks) ===\n" + text_b + "\n=== station_overlap() ===\n" + text_s)
     return {"station_rows": len(ours), "trains": ours["Train"].nunique(), "week_rows": len(week),
             "not_in_master": skipped, "ta_block_overlaps": n_block, "ta_station_overlaps": n_station}
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--input", default=None, help="solution.csv (default: the newest results/directional*/...)")
-    parser.add_argument("--validator", default=TA_FILE)
-    parser.add_argument("--ta-week", action="store_true", help="expand the week with the TA's own day_to_week (slow)")
-    parser.add_argument("--data", default=None)
-    args = parser.parse_args(argv)
-    path = args.input or common.latest_solution()
-    table = common.ours(path)[0]
-    run_name = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(path)))) or "run"
-    workdir = config.guard_not_data_dir(os.path.join(config.REPORTS_DIR, f"ta_validation_{run_name}_{time.strftime('%Y%m%d_%H%M%S')}"))
-    counts = validate(table, common.master(args.data), workdir, args.validator, args.ta_week)
-    print(f"timetable: {path}")
-    print(f"  station rows in the TA's layout {counts['station_rows']:,} ({counts['trains']:,} runs); week-expanded rows "
-          f"{counts['week_rows']:,}; trains not in Train_Master: {counts['not_in_master']}")
-    print(f"  TA block check   : {counts['ta_block_overlaps']:,} overlapping rows")
-    print(f"  TA station check : {counts['ta_station_overlaps']:,} overlapping rows")
-    print(f"  (rows of the week-expanded table, so one conflict can appear several times; {OURS_FILE}, the week "
-          "table and his listings are in the reports folder, not printed)")
-    if counts["week_rows"] == 0 and counts["station_rows"]:
-        print("  WARNING: the week table is empty, so the checks above saw nothing. His day_to_week matches a train by "
-              "comparing Train_Master's train column with text; when every number in that column is numeric, pandas "
-              "reads it as numbers and no train matches. Run without --ta-week (the same expansion, train numbers "
-              "read as text).")
-    return counts
-
-
-if __name__ == "__main__":
-    main()

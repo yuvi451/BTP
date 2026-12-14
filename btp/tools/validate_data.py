@@ -15,7 +15,7 @@ Severity
            (e.g. a train left out because it revisits a station, a run below the model's own allowances)
     INFO   worth knowing, not wrong (unknown flag codes, routes that continue beyond the file, trains filtered out)
 
-How the files refer to lines (established on this data, see docs/DATA.md):
+How the files refer to lines (established on this data, see README.md section 5):
     a station line NUMBER is Station_Line.MANSEQNUMB, its NAME is Station_Line.MAVLINENUMB;
     a block line NUMBER is Blocksctn_Line.MANSEQNUMB, its NAME is Blocksctn_Line.MAVLINENUMB;
     Line_Connections uses the numbers; the schedule books lines by NAME (MAVSTTNLINE, MAVBLCKSCTNLINE).
@@ -724,7 +724,7 @@ def main(argv=None):
                              "data behind the documented 1,211-train run evidently did")
     parser.add_argument("--route", default=None,
                         help="check one corridor only, e.g. HWH-CSMT: its stations are traced from reference trains "
-                             "12261/12262 exactly as btp.tools.analyze does, and only those stations' rows are kept")
+                             "12261/12262 exactly as the route instances do, and only those stations' rows are kept")
     parser.add_argument("--data", default=None, help="data folder (default: BTP_DATA_DIR / data/)")
     args = parser.parse_args(argv)
     LENGTH_TOL = args.length_tol

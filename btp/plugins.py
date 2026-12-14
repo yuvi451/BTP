@@ -1,4 +1,4 @@
-"""Folders of modules found by file name: approaches, cuts and schemes. Modules whose name starts with "_" are ignored."""
+"""Folders of modules found by file name: approaches and cuts. Modules whose name starts with "_" are ignored."""
 import importlib
 import pkgutil
 import sys

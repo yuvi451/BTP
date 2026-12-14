@@ -15,8 +15,7 @@ import sys
 import tempfile
 
 from btp import config
-from btp.pipeline.runner import run
-from btp.run import load_config, suite
+from btp.run import load_config, run, suite
 
 
 def main(argv=None):

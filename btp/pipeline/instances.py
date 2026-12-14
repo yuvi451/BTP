@@ -44,7 +44,7 @@ class Instance:
 
 def segment_instance(name, data, settings, segments_path, start=0, end=None):
     segments = read_segments(segments_path)
-    extended = extend_segments(segments)
+    extended = extend_segments(segments, data.schedule)
     end = len(extended) - 1 if end is None else min(int(end), len(extended) - 1)
     if not 0 <= start <= end:
         raise ValueError(f"instance {name}: segment range {start}..{end} is empty")

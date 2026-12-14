@@ -1,5 +1,5 @@
-"""Which train is decided in which segment, and the per-segment allowance counter. See docs/MATHS.md §3 for the
-rules in formula form.
+"""Which train is decided in which segment, and the per-segment allowance counter. See README.md section 4.2 (the two-pass
+method).
 
 Pass A = trains running with increasing trunk order, segments solved 0, 1, 2, ...; pass B = the others,
 segments solved in reverse. A train's home is the lowest segment it touches (A) / the highest segment owning one
@@ -31,15 +31,50 @@ class Assignment:
         return {t for k in range(start, end + 1) for t in self.include_a[k] + self.include_b[k]}
 
 
-def extend_segments(segments):
-    """Each segment also gets the next segment's second station, so neighbours share a whole block."""
+def extend_segments(segments, schedule=None):
+    """Each segment also gets the next segment's second station, so neighbours share a whole block. With the
+    schedule, a window also gets every station a train's route passes between two of its stations (close_gaps)."""
     extended = []
     for i, stations in enumerate(segments):
         stations = list(stations)
         if i + 1 < len(segments) and len(segments[i + 1]) > 1 and segments[i + 1][1] not in stations:
             stations.append(segments[i + 1][1])
         extended.append(stations)
+    if schedule is not None:
+        close_gaps(extended, schedule)
     return extended
+
+
+def close_gaps(extended, schedule):
+    """Add to each window the stations a train's route passes between two of the window's stations.
+
+    A loop beside the trunk (TNA-KLVA-MBQ-DIVA next to TNA-DIVA, with KLVA and MBQ hung off DIVA in the next segment)
+    can leave a window with both ends of the loop but not its middle; the model would then join the block after the
+    first end straight to the second end (the route keys nodes by the window's rows). Stations are appended, so the
+    first two of every window (the pin stations) stay where they are. Repeats until nothing is added."""
+    known = {s for w in extended for s in w}
+    rows = schedule[schedule["MAVSTTNCODE"].isin(known)]
+    routes = [g.tolist() for _, g in rows.groupby("MAVTRAINNUMBER", sort=False)["MAVSTTNCODE"]]
+    on_route = {}
+    for r, route in enumerate(routes):
+        for s in route:
+            on_route.setdefault(s, set()).add(r)
+    added = 0
+    for window in extended:
+        have, grown = set(window), True
+        while grown:
+            grown = False
+            candidates = set().union(*(on_route.get(s, set()) for s in have))
+            for r in candidates:
+                idx = [i for i, s in enumerate(routes[r]) if s in have]
+                for s in (routes[r][i] for a, b in zip(idx, idx[1:]) for i in range(a + 1, b)):
+                    if s not in have:
+                        have.add(s)
+                        window.append(s)
+                        added += 1
+                        grown = True
+    if added:
+        log.info("windows: %d station(s) added to close gaps in train routes (loops beside the trunk)", added)
 
 
 def route_pairs(schedule, stations):

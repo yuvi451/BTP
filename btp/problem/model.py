@@ -4,7 +4,7 @@ Per run (train number, day 0) and node of its route (station, block, station, ..
     entry, exit, duration   integer seconds, exit = entry + duration
     line                    the line used at the node
     choice                  per consecutive node pair, one boolean per allowed (line, line) pair
-Constraints (docs/MATHS.md §1):
+Constraints (README.md section 3):
     1. line chain      exactly one allowed pair per consecutive node pair, agreeing on the node they share
     2. minimum times   exit of a node = entry of the next; stay >= required halt; block time >= running time + 2 x
                        allowance
@@ -13,7 +13,8 @@ Constraints (docs/MATHS.md §1):
                        window at a given first node (the single pass's counter-flow trains)
     4. no overlap      per physical node (A-B = B-A) and line: no two runs at once, every run repeated on each
                        weekday it runs and once more a week later (the timetable repeats weekly)
-Objective: total journey time. Hand-overs between segments add: pin_boundary, hold_fixed, restrict_lines.
+Objective: total journey time. Hand-overs between segments add: pin_boundary, hold_fixed, restrict_lines;
+add_hint starts the search from a given timetable (the repair approach).
 """
 import logging
 
@@ -56,6 +57,7 @@ class TimetableModel:
         self.model = cp_model.CpModel()
         self.pairs = {}                       # (node, next node) -> [(line, line)] allowed
         self.entry, self.exit, self.duration, self.line, self.choice = {}, {}, {}, {}, {}
+        self.present = {}                   # (run, node, line) -> on-this-line boolean of the no-overlap rule
         for (train, _), name in zip(self.runs, self.names):
             self._variables(train, name, pairs)
         self._line_chain()
@@ -151,7 +153,7 @@ class TimetableModel:
             entry, exit_, dur = self.entry[name], self.exit[name], self.duration[name]
             for node in entry:
                 for line in self.prep.valid_lines[node]:
-                    present = m.NewBoolVar(f"present_{name}_{node}_{line}")
+                    present = self.present[name, node, line] = m.NewBoolVar(f"present_{name}_{node}_{line}")
                     m.Add(self.line[name][node] == line).OnlyEnforceIf(present)
                     m.Add(self.line[name][node] != line).OnlyEnforceIf(present.Not())
                     group = per_resource.setdefault((canonical(node), line), [])
@@ -230,6 +232,31 @@ class TimetableModel:
                 if node in self.entry[name]:
                     self._hold(name, node, fixed)
         log.info("runs held fixed: %d", len(held))
+
+    def add_hint(self, hint):
+        """Start the search from the values of `hint` (a result dict) for its runs that are in the model: entry,
+        exit, duration, line, the line pair chosen at every step and the on-this-line booleans: every variable of those
+        runs, so CP-SAT can take the hinted timetable as it is. A hint is a suggestion, not a constraint."""
+        for name in hint["Entry_Timings"]:
+            if name not in self.entry:
+                continue
+            lines = hint["Line_Assigned"][name]
+            for node in self.entry[name]:
+                if node in hint["Entry_Timings"][name]:
+                    self.model.AddHint(self.entry[name][node], int(hint["Entry_Timings"][name][node]))
+                    self.model.AddHint(self.exit[name][node], int(hint["Exit_Timings"][name][node]))
+                    self.model.AddHint(self.line[name][node], int(lines[node]))
+                    self.model.AddHint(self.duration[name][node],
+                                       int(hint["Exit_Timings"][name][node]) - int(hint["Entry_Timings"][name][node]))
+                    for line in self.prep.valid_lines[node]:
+                        if (name, node, line) in self.present:
+                            self.model.AddHint(self.present[name, node, line], int(int(lines[node]) == line))
+            for key, choice in self.choice[name].items():
+                if key[0] in lines and key[1] in lines:
+                    chosen = (int(lines[key[0]]), int(lines[key[1]]))
+                    first = self.pairs[key].index(chosen) if chosen in self.pairs[key] else -1
+                    for i, b in enumerate(choice):
+                        self.model.AddHint(b, int(i == first))
 
     def _hold(self, name, node, values):
         self.model.Add(self.entry[name][node] == int(values["Entry_Timings"][name][node]))

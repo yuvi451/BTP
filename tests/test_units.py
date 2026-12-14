@@ -123,6 +123,15 @@ def test_extend_and_merge():
     assert merged["Entry_Timings"]["t"] == {"A": 1, "B": 5} and owner["t"] == {"A": 0, "B": 1}
 
 
+def test_windows_close_gaps_of_a_loop():
+    """Trunk A-B-C-D with a loop B-L-C, L hung off C in the last segment: window 0 holds B and C but not L, so a
+    train running A-B-L-C-D would jump from B to C there. L is added; the pin stations stay first."""
+    segments = [["A", "B"], ["B", "C"], ["C", "D", "L"]]
+    sched = pd.DataFrame({"MAVTRAINNUMBER": [1] * 5 + [2] * 4, "MAVSTTNCODE": ["A", "B", "L", "C", "D", "A", "B", "C", "D"]})
+    assert extend_segments(segments) == [["A", "B", "C"], ["B", "C", "D"], ["C", "D", "L"]]
+    assert extend_segments(segments, sched) == [["A", "B", "C", "L"], ["B", "C", "D", "L"], ["C", "D", "L"]]
+
+
 def test_build_segments_shares_boundary_stations():
     trunk = ["A", "B", "C", "D", "E"]
     segs = build_segments(trunk, {}, {}, set(), target=2, station_trains={s: {i} for i, s in enumerate(trunk)})

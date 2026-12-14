@@ -2,7 +2,7 @@
 
 Everything here is recomputed from the returned table and the raw data: the objective (total journey time), the
 coverage of the instance's trains, every feasibility rule (btp.problem.checks), and the TA's two overlap checks
-(reference/block_overlap.py, unchanged, through btp.tools.ta_validate). From the approach's own report only
+(reference/block_overlap.py, unchanged, through btp/problem/ta_validate.py). From the approach's own report only
 `best_bound` is used, and only to show a gap when the approach says it solved the instance as one model.
 """
 import tempfile
@@ -12,9 +12,9 @@ from btp.problem.filtering import select_trains
 from btp.problem.rules import running_days, train_number
 from btp.problem.solver import model_runs
 from btp.problem.timetable import COLUMNS, journeys
-from btp.tools import ta_validate
+from btp.problem import ta_validate
 
-#Counts that make a timetable infeasible (each is 0 in a valid timetable).
+# Counts that make a timetable infeasible (each is 0 in a valid timetable).
 VIOLATION_KEYS = ("disagreeing_duplicates", "pattern_breaks", "continuity_breaks", "negative_durations", "overlaps",
                   "point_conflicts", "window_violations", "dwell", "running", "connection", "missing_nodes",
                   "extra_nodes", "ta_block_overlaps", "ta_station_overlaps", "ta_runs_unchecked")

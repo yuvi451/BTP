@@ -1,8 +1,8 @@
 # Python >= 3.10 (3.10 also needs tomli; 3.11+ has tomllib). Tested with Python 3.14 and the versions in the comments.
-ortools>=9.10        # 9.15  CP-SAT solver. tests/test_model.py hashes the model proto text, recorded with
+ortools==9.15.*      # 9.15  CP-SAT solver. tests/test_model.py hashes the model proto text, recorded with
                      #       9.15: with another version those hash checks can fail although the model is the same
 pandas>=2.0          # 3.0
 numpy>=1.24          # 2.5
-openpyxl>=3.1        # 3.1   the .xlsx files of btp.tools.ta_validate and of the TA's reference/block_overlap.py
+openpyxl>=3.1        # 3.1   the .xlsx files of btp/problem/ta_validate.py and of the TA's reference/block_overlap.py
 pytest>=7            # 9.1   tests
 tomli>=2.0; python_version < "3.11"   #       the TOML parser on Python 3.10

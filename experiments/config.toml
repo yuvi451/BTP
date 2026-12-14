@@ -1,4 +1,4 @@
-# Experiment configuration for `python -m btp.run` (see README.md).
+# Experiment configuration for `python -m btp.run` (README.md section 6).
 # Paths are relative to the project folder.
 
 [settings]              # shared by every approach, so results are directly comparable
@@ -26,28 +26,16 @@ segments = "tests/fixtures/tiny_data/segments.csv"
 data = "tests/fixtures/tiny_data"
 route = "HWH-CSMT"
 
-[instances.hwh_0_2]                    # real data in data/ (NDA): a short stretch, minutes
-segments = "experiments/segments_251.csv"
-start = 0
-end = 2
-
 [instances.hwh_0_19]                   # a stretch the one-model solve can also do (about 1 h each)
 segments = "experiments/segments_251.csv"
 start = 0
 end = 19
-
-[instances.hwh_full]                   # the whole corridor (many hours for directional; monolithic does not finish)
-segments = "experiments/segments_251.csv"
 
 # Plain corridor instances for the 'segmented' approach: the cut is chosen by the approach variant, not by the instance.
 # trunk_range = [first, last] keeps those trunk stations (0 = one end of the corridor) and the spurs attached to them.
 [instances.hwh_stretch_0_30]           # real data: 31 trunk stations, the stretch to try every cut on first
 route = "HWH-CSMT"
 trunk_range = [0, 30]
-
-[instances.hwh_stretch_0_60]
-route = "HWH-CSMT"
-trunk_range = [0, 60]
 
 [instances.hwh_corridor]               # the whole corridor, every train at its stations
 route = "HWH-CSMT"
@@ -57,15 +45,14 @@ route = "HWH-CSMT"
 # module = "directional"
 # max_merge_back = 1
 #
-# The comparison asked for in the 26 Oct meeting: 7 strategies x 2 run types (docs/DECOMPOSITION_STRATEGIES.md).
+# The comparison of the 26 Oct meeting: 7 strategies x 2 run types (README.md sections 4 and 2.2).
 # Every strategy except the current two-pass baseline uses one pass, both directions together.
 # cut       equal_parts | current | metric_m1 | metric_m2 | metric_m3 | junctions     (btp/decomposition/cuts/)
-# scheme    two_pass | single_pass                                                  (btp/decomposition/schemes/)
+# scheme    two_pass | single_pass                                                  (btp/approaches/segmented.py)
 # mode      first_feasible: each segment stops at its first feasible solution (time_limit = safety cap)
 #           timed:          each segment optimises until time_limit, then the overall solution is built
-# threshold (metric cuts): close a segment when its load would exceed threshold x the median station load.
-#           On the corridor 7 gives about 60 segments for every metric, 13 about 30, 46 about 8; below about 6 the
-#           busiest single station decides and the cut cannot get finer (docs/DECOMPOSITION_STRATEGIES.md, section 3).
+# threshold (metric cuts): close a segment when its load would exceed threshold x the median station load
+#           (segment counts per threshold: README.md section 4.1).
 # tag: every segmented variant keeps its per-segment states in output/state/directional_<tag>_<instance>/, so a stopped
 # run resumes when started again. After any change of code or settings, bump the tag (_v1 -> _v2) or old states are
 # reused. priority_groups has no states to keep (three solves).
@@ -242,3 +229,17 @@ mode = "timed"
 time_limit = 600
 tag = "junctions_timed_v2"
 
+
+# Repair (btp/approaches/repair.py): improve a finished timetable by freeing a few trains at a time, the others held
+# fixed (README.md section 4.5). The result is valid after every step and never worse than its start.
+# start: none = run the two-pass decomposition first; a variant name = the newest result of that variant on the same
+#        instance (run that variant first); a path ending in .csv = that solution.csv.
+[approaches.repair]                    # the two-pass decomposition, then one hour of repair
+module = "repair"
+
+[approaches.repair_current2p_timed]    # for the corridor: starts from the newest current2p_timed result
+module = "repair"
+start = "current2p_timed"
+trains = 20                            # starting values, not tuned on the real data
+step_limit = 120
+budget = 7200

@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import re
 
 import pandas as pd
 import pytest
@@ -18,9 +19,16 @@ from btp.problem.data import ProblemData
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
 TINY_DATA = os.path.join(FIXTURES, "tiny_data")                 # synthetic data (make_tiny_data.py)
-TINY_SEGMENTS = os.path.join(TINY_DATA, "segments.csv")         # its 5 segments (btp.tools.segments --target 6)
+TINY_SEGMENTS = os.path.join(TINY_DATA, "segments.csv")         # its 5 segments, cut with a budget of 6 distinct trains
 EXPECTED = os.path.join(FIXTURES, "expected")
 RECORD = os.environ.get("BTP_RECORD") == "1"
+README = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md")
+
+
+def doc_code(heading):
+    """The first ```python block after `heading` in README.md, so its examples are run as written."""
+    with open(README) as fh:
+        return re.search(rf"{re.escape(heading)}.*?```python\n(.*?)```", fh.read(), re.S).group(1)
 
 
 @pytest.fixture(scope="session")

@@ -1,6 +1,6 @@
 """Cuts: one module per way of cutting the corridor into segments, discovered automatically.
 
-The contract (docs/ADDING_A_CUT_OR_SCHEME.md):
+The contract (README.md, section 8):
 
     DEFAULTS = {...}                          # optional: parameters and their default values
     def cut(ctx, params) -> list              # required: the segments, each a list of station codes
