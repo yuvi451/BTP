@@ -45,7 +45,7 @@ def solve(instance, params):
     order = sorted((int(t) for t in value.index), key=lambda t: (sign * float(value[t]), t))
     groups = max(1, min(int(params["groups"]), len(order)))
     size = math.ceil(len(order) / groups)
-    done, statuses, merges, solved_groups = empty_result(), [], [], []
+    done, statuses, merges, solved_groups, trace = empty_result(), [], [], [], []
     for g in range(groups):
         group = set(order[g * size:(g + 1) * size])
         if not group:
@@ -57,11 +57,21 @@ def solve(instance, params):
             base = subset(done, lambda n: n not in freed)
             decided = {train_number(t) for t in base["Entry_Timings"]}
             part = rows[rows["MAVTRAINNUMBER"].isin(target | decided)]
+            where = {"scheme": "priority_groups", "group": g + 1, "groups_total": groups,
+                     "trains_in_group": len(group), "trains_held_fixed_before": len(decided),
+                     "groups_merged_back": back, "max_merge_back": int(params["max_merge_back"])}
             try:
                 result, stats = solve_slice(part, instance.data, settings, fixed=base if decided else None)
+                trace.append({"pass": "group", **where, **{k: stats[k] for k in stats if k in (
+                    "runs", "status", "solve_s", "build_s", "objective", "bound", "model_variables",
+                    "model_constraints")}})
                 break
             except NoSolution as err:
+                err.details.update(where)
+                trace.append({"pass": "group", **where, "status": err.status, "solve_s": err.details.get("solve_s")})
                 if err.status != "INFEASIBLE" or back >= min(int(params["max_merge_back"]), len(solved_groups)):
+                    err.details["steps_completed"] = [t for t in trace if t["status"] in (
+                        "OPTIMAL", "FEASIBLE", "FEASIBLE_AFTER_TIMEOUT")]
                     raise
                 back += 1
                 merges.append(f"group {g + 1} infeasible alone: solved together with the previous {back} group(s)")
@@ -73,4 +83,4 @@ def solve(instance, params):
         solved_groups = solved_groups[:len(solved_groups) - back] + [target]
     return Solution(result_to_frame(done), info={"solves": len(statuses), "statuses": statuses, "groups": groups,
                                                  "key": params["key"], "merges": merges, "mode": params["mode"],
-                                                 "time_limit_s": settings.time_limit})
+                                                 "time_limit_s": settings.time_limit, "trace": trace})

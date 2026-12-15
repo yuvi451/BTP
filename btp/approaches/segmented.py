@@ -25,7 +25,7 @@ from btp.decomposition.assignment import build_assignment, extend_segments
 from btp.decomposition.cuts import common
 from btp.decomposition.cuts.context import CutContext
 from btp.pipeline.metrics import wtt_journeys
-from btp.problem.solver import apply_mode
+from btp.problem.solver import NoSolution, apply_mode
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +72,14 @@ def solve(instance, params):
         trains=assignment.trains(0, last), segments=segments, extended=extended, start=0, end=last,
         assignment=assignment)
     tag = f"{params['tag']}_{instance.name}" if params["tag"] else None
-    solution = Directional(seg_instance, {**scheme_params, "tag": tag}, single_pass=single_pass).run()
+    try:
+        solution = Directional(seg_instance, {**scheme_params, "tag": tag}, single_pass=single_pass).run()
+    except NoSolution as err:
+        k = err.details.get("segment", err.details.get("first_segment"))
+        err.details.update(cut=params["cut"], cut_params=cut_params, mode=params["mode"],
+                           segments_total=len(segments), distinct_trains_max=int(max(per_segment)),
+                           distinct_trains_in_failed_segment=int(per_segment[k]) if k is not None else None)
+        raise
 
     solution.info.update(
         cut=params["cut"], cut_params=cut_params, scheme=params["scheme"], mode=params["mode"],

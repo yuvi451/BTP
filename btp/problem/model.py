@@ -48,10 +48,16 @@ class TimetableModel:
     start_bounds     number -> {station: (earliest, latest)} for day 0: where a run's first node here is listed, its
                      entry there is held in these bounds instead of booked +/- flex_window
     lean_lines       fewer line literals (see the top of this file)
+    diagnose         True: every hand-over constraint (start window, pin, held run, line restriction) only applies
+                     when its assumption literal is true, one literal per (kind, train); finish_diagnosis() then
+                     adds them as assumptions so CP-SAT can name a conflicting subset (btp.problem.solver._diagnose)
     """
 
     def __init__(self, runs, prep, pairs, flex_window=600, pinned=None, fixed_runs=(), distance_offset=None,
-                 true_origins=None, start_bounds=None, lean_lines=False):
+                 true_origins=None, start_bounds=None, lean_lines=False, diagnose=False):
+        self.diagnose = diagnose
+        self.groups, self.group_nodes = {}, {}      # (kind, train) -> assumption literal / the stations it touches
+        self.n_pinned = self.n_held = 0
         self.lean = bool(lean_lines)
         self.runs = [(int(n), int(d)) for n, d in runs]
         self.names = [f"{n}_{d}" for n, d in self.runs]
@@ -150,8 +156,9 @@ class TimetableModel:
             if bounds is None:
                 booked = self.prep.starting_time[train]
                 bounds = (booked - self.flex_window, booked + self.flex_window)
-            m.Add(self.entry[name][node] >= int(bounds[0]) + DAY * day)
-            m.Add(self.entry[name][node] <= int(bounds[1]) + DAY * day)
+            lit = self._lit("start_window", name, node)
+            self._enforce(m.Add(self.entry[name][node] >= int(bounds[0]) + DAY * day), lit)
+            self._enforce(m.Add(self.entry[name][node] <= int(bounds[1]) + DAY * day), lit)
 
     def _no_overlap(self):
         """4. No two runs on one line of one physical station / block at once, on the repeating week."""
@@ -223,7 +230,9 @@ class TimetableModel:
                 here_next = nodes[pos + 1] if pos < len(nodes) - 1 else None
                 if (here_prev is not None and here_prev != prev_node) or (here_next is not None and here_next != next_node):
                     continue
-                self.model.AddLinearExpressionInDomain(line_vars[node], cp_model.Domain.FromValues(sorted(allowed)))
+                self._enforce(self.model.AddLinearExpressionInDomain(line_vars[node],
+                                                                     cp_model.Domain.FromValues(sorted(allowed))),
+                              self._lit("lookahead_line_restriction", name, node))
                 restricted += 1
         log.info("lookahead line restrictions: %d", restricted)
 
@@ -245,18 +254,20 @@ class TimetableModel:
                 if station is None:
                     continue
                 n_fallback += 1
-            self.model.Add(self.entry[name][station] == decided[station])
-            self.model.Add(self.line[name][station] == int(pinned["Line_Assigned"][name][station]))
+            lit = self._lit("pinned_from_earlier_segment", name, station)
+            self._enforce(self.model.Add(self.entry[name][station] == decided[station]), lit)
+            self._enforce(self.model.Add(self.line[name][station] == int(pinned["Line_Assigned"][name][station])), lit)
             if station in nodes:
                 for node in nodes[:nodes.index(station)]:
                     if node in decided:
-                        self._hold(name, node, pinned)
+                        self._hold(name, node, pinned, "pinned_from_earlier_segment")
                         n_before += 1
         for name in common:
             last = self.nodes(name)[-1]
             if last in pinned["Entry_Timings"][name]:
-                self._hold(name, last, pinned)
+                self._hold(name, last, pinned, "pinned_from_earlier_segment")
                 n_full += 1
+        self.n_pinned = len(common)
         log.info("pins: per-train pin station %d, nodes before the pin %d, exit nodes pinned fully %d",
                  n_fallback, n_before, n_full)
 
@@ -266,7 +277,8 @@ class TimetableModel:
         for name in held:
             for node in fixed["Entry_Timings"][name]:
                 if node in self.entry[name]:
-                    self._hold(name, node, fixed)
+                    self._hold(name, node, fixed, "held_fixed_obstacle")
+        self.n_held = len(held)
         log.info("runs held fixed: %d", len(held))
 
     def add_hint(self, hint):
@@ -294,7 +306,42 @@ class TimetableModel:
                     for i, b in enumerate(choice):
                         self.model.AddHint(b, int(i == first))
 
-    def _hold(self, name, node, values):
-        self.model.Add(self.entry[name][node] == int(values["Entry_Timings"][name][node]))
-        self.model.Add(self.exit[name][node] == int(values["Exit_Timings"][name][node]))
-        self.model.Add(self.line[name][node] == int(values["Line_Assigned"][name][node]))
+    def _hold(self, name, node, values, kind="held_fixed_obstacle"):
+        lit = self._lit(kind, name, node)
+        self._enforce(self.model.Add(self.entry[name][node] == int(values["Entry_Timings"][name][node])), lit)
+        self._enforce(self.model.Add(self.exit[name][node] == int(values["Exit_Timings"][name][node])), lit)
+        self._enforce(self.model.Add(self.line[name][node] == int(values["Line_Assigned"][name][node])), lit)
+
+    # ------------------------------------------------------------------ diagnosis (reporting only)
+    def _lit(self, kind, name, node):
+        """Assumption literal of (kind, train) when diagnosing, else None. Remembers the station nodes it touches."""
+        if not self.diagnose:
+            return None
+        key = (kind, int(name.split("_")[0]))
+        if key not in self.groups:
+            self.groups[key] = self.model.NewBoolVar(f"assume_{kind}_{key[1]}")
+            self.group_nodes[key] = set()
+        if "-" not in str(node):                    # station codes only (a block is 'A-B')
+            self.group_nodes[key].add(str(node))
+        return self.groups[key]
+
+    @staticmethod
+    def _enforce(constraint, lit):
+        if lit is not None:
+            constraint.OnlyEnforceIf(lit)
+
+    def finish_diagnosis(self):
+        self.model.AddAssumptions(list(self.groups.values()))
+
+    def describe_core(self, indices):
+        """The conflicting subset CP-SAT returned (variable indices of assumption literals) as
+        {kind: [train numbers]} plus the stations those hand-overs sit at. A sufficient set, not a minimal one."""
+        by_index = {lit.Index(): key for key, lit in self.groups.items()}
+        core = [by_index[i] for i in indices if i in by_index]
+        kinds = {}
+        for kind, train in core:
+            kinds.setdefault(kind, []).append(train)
+        stations = sorted({n for key in core for n in self.group_nodes[key]})
+        return {"core_size": len(core), "core_trains_by_kind": {k: sorted(v) for k, v in sorted(kinds.items())},
+                "core_stations": stations[:40], "core_stations_total": len(stations),
+                "hand_over_groups_total": len(self.groups)}
