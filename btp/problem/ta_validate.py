@@ -1,18 +1,21 @@
-"""Run the TA's overlap checks (reference/block_overlap.py, used unchanged) on one of our timetables. Counts only.
+"""Run the standard validator's overlap checks (reference/block_overlap.py, used unchanged) on one of our timetables.
+Counts only.
 
-The TA's file calls its own functions with laptop paths when it is imported, so it cannot be imported or run as it
-stands: its functions are taken out of the file with ast and run as written. Around them this module does what the TA's
-script does by hand:
-  1. our table (one row per node) -> MIP_Output_BTP.xlsx, the layout his day_to_week reads: one row per station visit
-     with exactly his ten columns (Train, Prev_Block, Prev_Block_Line, Station, Station_Line, Next_Block,
-     Next_Block_Line, Entry_Time, Exit_Time, Block_Exit_Time = the next station's entry), his script's input;
+The standard validator calls its own functions with laptop paths when it is imported, so it cannot be imported or run
+as it stands: its functions are taken out of the file with ast and run as written. Around them this module does what
+its script does by hand:
+  1. our table (one row per node) -> MIP_Output_BTP.xlsx, the standard layout its day_to_week reads: one row per
+     station visit with exactly its ten columns (Train, Prev_Block, Prev_Block_Line, Station, Station_Line, Next_Block,
+     Next_Block_Line, Entry_Time, Exit_Time, Block_Exit_Time = the next station's entry), its script's input;
   2. the week expansion -> MIP_Output_modified.xlsx: a copy per running day of Train_Master MAVDAYSOFSRVC with times
-     + 86400 * day, and a '_Week_Up' copy + 604800. By default a vectorised copy of his day_to_week (identical output,
-     tests/test_tools.py checks it against his); ta_week=True runs his own, which appends row by row (hours on the corridor);
-  3. his overlap() (blocks) and station_overlap(), whose printed conflict rows are counted.
-His checks compare each row only with the row just before it; btp/problem/checks.py does the complete overlap check.
-Used by the scoring of every run (btp/pipeline/metrics.py) and by python -m btp.tools.check (--ta-week: his own
-day_to_week). Pitfall of his day_to_week: it matches trains by comparing Train_Master's train column with text; when
+     + 86400 * day, and a '_Week_Up' copy + 604800. By default a vectorised copy of its day_to_week (identical output,
+     tests/test_tools.py checks it against the original); ta_week=True runs the original, which appends row by row (hours
+     on the corridor);
+  3. its overlap() (blocks) and station_overlap(), whose printed conflict rows are counted.
+Its checks compare each row only with the row just before it; our checker (btp/problem/checks.py) does the complete
+overlap check.
+Used by the scoring of every run (btp/pipeline/metrics.py) and by python -m btp.tools.check (--ta-week: its own
+day_to_week). Pitfall of its day_to_week: it matches trains by comparing Train_Master's train column with text; when
 every value of that column is numeric, pandas reads numbers, no train matches, the week table is empty and both checks
 print nothing, which looks like a pass. The default expansion reads train numbers as text.
 """
@@ -28,13 +31,13 @@ from btp import config
 
 COLUMNS = ["Train", "Prev_Block", "Prev_Block_Line", "Station", "Station_Line", "Next_Block", "Next_Block_Line",
            "Entry_Time", "Exit_Time", "Block_Exit_Time"]
-OURS_FILE, WEEK_FILE = "MIP_Output_BTP.xlsx", "MIP_Output_modified.xlsx"     # his overlap() reads WEEK_FILE
+OURS_FILE, WEEK_FILE = "MIP_Output_BTP.xlsx", "MIP_Output_modified.xlsx"     # its overlap() reads WEEK_FILE
 TA_FILE = os.path.join(config.PROJECT_DIR, "reference", "block_overlap.py")
-WIDE = ("display.width", 400, "display.max_rows", None, "display.max_columns", None)   # his listings printed whole
+WIDE = ("display.width", 400, "display.max_rows", None, "display.max_columns", None)   # its listings printed whole
 
 
 def to_ta_format(ours):
-    """One row per station visit in the TA's layout (times in seconds from the trip's first day)."""
+    """One row per station visit in the standard layout (times in seconds from the trip's first day)."""
     d = ours[["Train", "Node", "Entry_Time", "Exit_Time", "Line_Assigned"]].drop_duplicates(["Train", "Node"]).copy()
     d["is_block"] = d["Node"].astype(str).str.contains("-")
     d = d.sort_values(["Train", "Entry_Time", "is_block"], kind="stable")
@@ -60,7 +63,7 @@ def from_ta_format(ta):
 
 
 def expand_week(table, master):
-    """His day_to_week, vectorised. Returns (expanded table, number of trains not found in Train_Master)."""
+    """The standard validator's day_to_week, vectorised. Returns (expanded table, number of trains not found in Train_Master)."""
     flags = master.drop_duplicates("MAVTRAINNUMBER").set_index("MAVTRAINNUMBER")["MAVDAYSOFSRVC"].str.split(",")
     number = table["Train"].str.split("_").str[0]
     days = pd.DataFrame([(t, d) for t, f in flags.items() for d in range(7) if len(f) >= 7 and f[d] == "1"],
@@ -79,7 +82,7 @@ def expand_week(table, master):
 
 
 def load_ta_functions(path):
-    """Every function of the TA's file exactly as written, without its top-level calls."""
+    """Every function of the standard validator exactly as written, without its top-level calls."""
     with open(path, encoding="utf-8") as fh:
         tree = ast.parse(fh.read())
     functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
@@ -89,7 +92,7 @@ def load_ta_functions(path):
 
 
 def run_captured(fn, *args):
-    """Call one of the TA's functions, capture what it prints: (text, number of conflict rows)."""
+    """Call one of the standard validator's functions, capture what it prints: (text, number of conflict rows)."""
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer):
         fn(*args)
@@ -98,18 +101,18 @@ def run_captured(fn, *args):
 
 
 def validate(table, master, workdir, validator=TA_FILE, ta_week=False):
-    """Counts of the TA's checks on `table` (a solution table; master = Train_Master as btp reads it, train numbers as
-    text). Our workbook, the week workbook and his listings go to workdir."""
+    """Counts of the standard validator's checks on `table` (a solution table; master = Train_Master as btp reads it, train numbers as
+    text). Our workbook, the week workbook and its listings go to workdir."""
     ours = to_ta_format(table.astype({"Train": str, "Node": str}))
     workdir = os.path.abspath(workdir)
     os.makedirs(workdir, exist_ok=True)
     ours.to_excel(os.path.join(workdir, OURS_FILE), index=False)
     ta = load_ta_functions(validator)
     here = os.getcwd()
-    os.chdir(workdir)               # his functions read and write their workbooks in the current folder
+    os.chdir(workdir)               # its functions read and write their workbooks in the current folder
     try:
         with pd.option_context(*WIDE):
-            if ta_week:             # a UTF-8 copy: his plain read_csv fails on undecodable bytes
+            if ta_week:             # a UTF-8 copy: its plain read_csv fails on undecodable bytes
                 master.to_csv("Train_Master_utf8.csv", index=False)
                 text_w, _ = run_captured(ta["day_to_week"], "Train_Master_utf8.csv", OURS_FILE)
                 week = pd.read_excel(WEEK_FILE, index_col=0)

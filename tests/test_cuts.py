@@ -125,3 +125,16 @@ def test_a_new_cut_file_is_found_and_used(ctx):
     finally:
         os.remove(path)
         sys.modules.pop("btp.decomposition.cuts.tmp_new_cut_for_test", None)
+
+
+def test_current_cut_for_a_number_of_segments(ctx):
+    module, params = cuts.resolve("current", {"n_segments": 2, "use_instance": False})
+    segments = module.cut(ctx, params)
+    cuts.validate_segments(segments, set(ctx.position))
+    assert 1 <= len(segments) <= 3
+
+
+def test_occupation_can_count_every_train_once(ctx):
+    weighted = ctx.station_metric("occupation")
+    once = ctx.station_metric("occupation", frequency=False)
+    assert (once >= weighted - 1e-12).all() and (once > weighted).any()     # d/7 <= 1, and some trains run < 7 days

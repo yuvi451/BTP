@@ -61,6 +61,12 @@ route = "HWH-CSMT"
 meeting = ["parts7_first", "parts7_timed", "current2p_first", "current2p_timed", "current1p_first", "current1p_timed",
            "priority_first", "priority_timed", "m1_first", "m1_timed", "m2_first", "m2_timed", "m3_first", "m3_timed"]
 extras = ["m1_daily_first", "m3_occupation_first", "junctions_first", "junctions_timed"]
+two_pass = ["m1_2p_first", "m1_2p_timed", "m2_2p_first", "m2_2p_timed", "m3_2p_first", "m3_2p_timed", "priority24_first",
+            "priority24_timed"]
+fewer_segments = ["m1_2p_lean_n60_first", "m1_2p_lean_n60_timed", "m1_2p_lean_n30_first", "m1_2p_lean_n30_timed",
+                  "m1_2p_lean_n15_first", "m1_2p_lean_n15_timed", "m1_2p_lean_n8_first", "m1_2p_lean_n8_timed",
+                  "m1_2p_lean_n4_first", "m1_2p_lean_n4_timed"]
+pass_order = ["m1_2p_lean_timed", "m1_2p_lean_reverse_timed"]
 
 # 1. basic division into 7 parts (6 to 8 asked; set parts)
 [approaches.parts7_first]
@@ -228,6 +234,215 @@ scheme = "single_pass"
 mode = "timed"
 time_limit = 600
 tag = "junctions_timed_v2"
+
+
+# two passes with the load cuts (README.md section 2.1, source B): M1 threshold 7, M2 and M3 occupation threshold 4
+[approaches.m1_2p_first]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { threshold = 7.0 }
+scheme = "two_pass"
+mode = "first_feasible"
+time_limit = 3600
+tag = "m1_2p_first_v1"
+
+[approaches.m1_2p_timed]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { threshold = 7.0 }
+scheme = "two_pass"
+mode = "timed"
+time_limit = 600
+tag = "m1_2p_timed_v1"
+
+[approaches.m2_2p_first]
+module = "segmented"
+cut = "metric_m2"
+cut_params = { threshold = 4.0 }
+scheme = "two_pass"
+mode = "first_feasible"
+time_limit = 3600
+tag = "m2_2p_first_v1"
+
+[approaches.m2_2p_timed]
+module = "segmented"
+cut = "metric_m2"
+cut_params = { threshold = 4.0 }
+scheme = "two_pass"
+mode = "timed"
+time_limit = 600
+tag = "m2_2p_timed_v1"
+
+[approaches.m3_2p_first]
+module = "segmented"
+cut = "metric_m3"
+cut_params = { threshold = 4.0, weighting = "occupation" }
+scheme = "two_pass"
+mode = "first_feasible"
+time_limit = 3600
+tag = "m3_2p_first_v1"
+
+[approaches.m3_2p_timed]
+module = "segmented"
+cut = "metric_m3"
+cut_params = { threshold = 4.0, weighting = "occupation" }
+scheme = "two_pass"
+mode = "timed"
+time_limit = 600
+tag = "m3_2p_timed_v1"
+
+# priority of trains: 24 groups
+[approaches.priority24_first]
+module = "priority_groups"
+groups = 24
+key = "route_length"
+mode = "first_feasible"
+time_limit = 3600
+
+[approaches.priority24_timed]
+module = "priority_groups"
+groups = 24
+key = "route_length"
+mode = "timed"
+time_limit = 600
+
+# the leaner model (lean_lines), timed 4200 s, conflict diagnosis on (README.md section 2.4)
+# fewer segments: M1 cut into n_segments per direction, two passes; nothing rescues a failing segment (no merging, no
+# widened windows, no timeout fallback), so the first failure ends the run
+[approaches.m1_2p_lean_n60_first]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 60 }
+scheme = "two_pass"
+scheme_params = { max_merge_back = 0, relax_window_to = 0 }
+mode = "first_feasible"
+time_limit = 3600
+solver = { lean_lines = true, timeout_fallback = 0, diagnose_limit = 600 }
+tag = "m1_2p_lean_n60_first_v1"
+
+[approaches.m1_2p_lean_n60_timed]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 60 }
+scheme = "two_pass"
+scheme_params = { max_merge_back = 0, relax_window_to = 0 }
+mode = "timed"
+time_limit = 4200
+solver = { lean_lines = true, timeout_fallback = 0, diagnose_limit = 600 }
+tag = "m1_2p_lean_n60_timed_v1"
+
+[approaches.m1_2p_lean_n30_first]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 30 }
+scheme = "two_pass"
+scheme_params = { max_merge_back = 0, relax_window_to = 0 }
+mode = "first_feasible"
+time_limit = 3600
+solver = { lean_lines = true, timeout_fallback = 0, diagnose_limit = 600 }
+tag = "m1_2p_lean_n30_first_v1"
+
+[approaches.m1_2p_lean_n30_timed]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 30 }
+scheme = "two_pass"
+scheme_params = { max_merge_back = 0, relax_window_to = 0 }
+mode = "timed"
+time_limit = 4200
+solver = { lean_lines = true, timeout_fallback = 0, diagnose_limit = 600 }
+tag = "m1_2p_lean_n30_timed_v1"
+
+[approaches.m1_2p_lean_n15_first]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 15 }
+scheme = "two_pass"
+scheme_params = { max_merge_back = 0, relax_window_to = 0 }
+mode = "first_feasible"
+time_limit = 3600
+solver = { lean_lines = true, timeout_fallback = 0, diagnose_limit = 600 }
+tag = "m1_2p_lean_n15_first_v1"
+
+[approaches.m1_2p_lean_n15_timed]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 15 }
+scheme = "two_pass"
+scheme_params = { max_merge_back = 0, relax_window_to = 0 }
+mode = "timed"
+time_limit = 4200
+solver = { lean_lines = true, timeout_fallback = 0, diagnose_limit = 600 }
+tag = "m1_2p_lean_n15_timed_v1"
+
+[approaches.m1_2p_lean_n8_first]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 8 }
+scheme = "two_pass"
+scheme_params = { max_merge_back = 0, relax_window_to = 0 }
+mode = "first_feasible"
+time_limit = 3600
+solver = { lean_lines = true, timeout_fallback = 0, diagnose_limit = 600 }
+tag = "m1_2p_lean_n8_first_v1"
+
+[approaches.m1_2p_lean_n8_timed]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 8 }
+scheme = "two_pass"
+scheme_params = { max_merge_back = 0, relax_window_to = 0 }
+mode = "timed"
+time_limit = 4200
+solver = { lean_lines = true, timeout_fallback = 0, diagnose_limit = 600 }
+tag = "m1_2p_lean_n8_timed_v1"
+
+[approaches.m1_2p_lean_n4_first]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 4 }
+scheme = "two_pass"
+scheme_params = { max_merge_back = 0, relax_window_to = 0 }
+mode = "first_feasible"
+time_limit = 3600
+solver = { lean_lines = true, timeout_fallback = 0, diagnose_limit = 600 }
+tag = "m1_2p_lean_n4_first_v1"
+
+[approaches.m1_2p_lean_n4_timed]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { n_segments = 4 }
+scheme = "two_pass"
+scheme_params = { max_merge_back = 0, relax_window_to = 0 }
+mode = "timed"
+time_limit = 4200
+solver = { lean_lines = true, timeout_fallback = 0, diagnose_limit = 600 }
+tag = "m1_2p_lean_n4_timed_v1"
+
+# pass order: M1 threshold 7, two passes, timed, merging and the timeout fallback on; reverse_order solves the
+# CSMT -> HWH trains first
+[approaches.m1_2p_lean_timed]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { threshold = 7.0 }
+scheme = "two_pass"
+scheme_params = { relax_window_to = 0 }
+mode = "timed"
+time_limit = 4200
+solver = { lean_lines = true, diagnose_limit = 600 }
+tag = "m1_2p_lean_timed_v1"
+
+[approaches.m1_2p_lean_reverse_timed]
+module = "segmented"
+cut = "metric_m1"
+cut_params = { threshold = 7.0 }
+scheme = "two_pass"
+scheme_params = { relax_window_to = 0 }
+reverse_order = true
+mode = "timed"
+time_limit = 4200
+solver = { lean_lines = true, diagnose_limit = 600 }
+tag = "m1_2p_lean_reverse_timed_v1"
 
 
 # Repair (btp/approaches/repair.py): improve a finished timetable by freeing a few trains at a time, the others held

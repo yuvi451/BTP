@@ -101,6 +101,8 @@ class Directional:
         self.store = StateStore(os.path.join(config.STATE_DIR, f"directional_{tag}") if tag else None)
         self.merges, self.statuses, self.relaxed = [], [], []
         self.flex = None                # a widened start window (s) while a segment is relaxed, else None
+        self.trace = []             # one entry per CP-SAT solve, in order (kept for the run's metrics and a failure report)
+        self.where = {}             # what the next solve is: pass, window, stations (added to a failure's details)
         range_stations = {s for k in range(self.start, self.end + 1) for s in self.seg[k]}
         length = block_length_lookup(instance.data.blocks, instance.data.block_lines)
         self.counters = chunk_counters(instance.data.schedule, range_stations, length)
@@ -127,10 +129,18 @@ class Directional:
         settings, bounds = self.inst.settings, self.start_bounds
         if self.flex is not None:
             settings, bounds = dataclasses.replace(settings, flex_window=self.flex), self._bounds(self.flex)
-        result, stats = solve_slice(rows, self.inst.data, settings, pinned=pinned, pin_station=pin_station,
-                                    fixed=fixed, distance_offset=segment_offsets(rows, self.counters),
-                                    line_domain=self.line_domain, true_origins=self.true_origins,
-                                    start_bounds=bounds)
+        where = {**self.where, **({"widened_window_s": self.flex} if self.flex is not None else {})}
+        try:
+            result, stats = solve_slice(rows, self.inst.data, settings, pinned=pinned, pin_station=pin_station,
+                                        fixed=fixed, distance_offset=segment_offsets(rows, self.counters),
+                                        line_domain=self.line_domain, true_origins=self.true_origins,
+                                        start_bounds=bounds)
+        except NoSolution as err:
+            err.details.update(where)
+            self.trace.append({**where, **_compact(err.details), "status": err.status})
+            self.statuses.append(err.status)
+            raise
+        self.trace.append({**where, **_compact(stats)})
         self.statuses.append(stats["status"])
         return result
 
@@ -174,6 +184,8 @@ class Directional:
         stations = self._window_stations(range(first, last + 1))
         trains = set().union(*(self.asg.include_a[k] for k in range(first, last + 1)))
         rows = self._rows(stations, trains)
+        self.where = {"pass": "A", "first_segment": first, "last_segment": last, "first_station": stations[0],
+                      "last_station": stations[-1], "window_stations": len(stations)}
         log.info("pass A %s: %d stations, %d trains", _window(first, last), len(stations), rows["MAVTRAINNUMBER"].nunique())
         if rows.empty:
             return empty_result()
@@ -195,6 +207,8 @@ class Directional:
         fixed_numbers = set().union(*(self.asg.fixed_a[k] for k in range(first, last + 1)))
         rows = self._rows(stations, to_schedule | fixed_numbers)
         fixed = subset(a_final, lambda t: t in fixed_numbers)
+        self.where = {"pass": "B", "first_segment": first, "last_segment": last, "first_station": stations[0],
+                      "last_station": stations[-1], "window_stations": len(stations)}
         log.info("pass B %s: %d stations, %d trains to schedule, %d held fixed", _window(first, last), len(stations),
                  len(to_schedule), len(fixed["Entry_Timings"]))
         if not to_schedule:
@@ -221,11 +235,12 @@ class Directional:
         try:
             obj = solve_window(k, k)
         except NoSolution as err:
+            err.details["segment"] = k
             if err.status == "UNKNOWN":
                 raise NoSolution(err.status, f"pass {pass_name} segment {k} timed out (UNKNOWN) rather than being "
                                  "infeasible; merging would only enlarge the model, so rerun with a larger solver "
-                                 "time limit") from err
-            obj, window = None, None
+                                 "time limit", err.details) from err
+            obj, window, attempts = None, None, []
             for back in range(1, self.p["max_merge_back"] + 1):
                 window = (k - back, k) if pass_name == "A" else (k, k + back)
                 if window[0] < self.start or window[1] > self.end:
@@ -234,10 +249,14 @@ class Directional:
                 try:
                     obj = solve_window(*window)
                     break
-                except NoSolution:
+                except NoSolution as again:     # keep what each attempt found: a timeout is not an infeasibility
+                    attempts.append({"window": list(window), "status": again.status,
+                                     "trains": again.details.get("trains"), "solve_s": again.details.get("solve_s")})
                     continue
             if obj is None:
-                obj = self._relaxed(pass_name, k, solve_window)
+                err.details["merge_attempts"] = attempts
+                err.details["max_merge_back"] = self.p["max_merge_back"]
+                obj = self._relaxed(pass_name, k, solve_window, err)
             else:
                 note = f"pass {pass_name}: segments {window[0]}..{window[1]} merged after segment {k} was infeasible alone"
                 self.store.replace_after_merge(pass_name, range(window[0], window[1] + 1), obj, note)
@@ -245,14 +264,16 @@ class Directional:
         self.store.save(pass_name, k, obj)
         log.info("pass %s segment %d done in %.0f s", pass_name, k, time.time() - t0)
 
-    def _relaxed(self, pass_name, k, solve_window):
+    def _relaxed(self, pass_name, k, solve_window, first_error):
         """Segment k with its start windows widened (2, 4, 8, ... x flex_window, at most relax_window_to s), at each step
         alone and then merged with up to max_merge_back neighbours, after merging alone could not make it feasible.
         Returns the answer for segment k (a merged answer also replaces its neighbours'); raises the last NoSolution if
-        nothing helps (or relaxing is off)."""
+        nothing helps (or relaxing is off); its details are those of the first failure, plus every widening tried."""
         flex, limit = self.inst.settings.flex_window, self.p.get("relax_window_to", 0)
         error = NoSolution("INFEASIBLE", f"pass {pass_name} segment {k} is infeasible even merged with "
-                                         f"{self.p['max_merge_back']} neighbours")
+                                         f"{self.p['max_merge_back']} neighbours", first_error.details)
+        error.details["relax_window_to"] = limit
+        tried = error.details["relax_attempts"] = []
         while limit and flex < limit:
             flex = min(2 * flex, limit)
             for back in range(0, self.p["max_merge_back"] + 1):
@@ -264,8 +285,9 @@ class Directional:
                          k, pass_name, flex, *window)
                 try:
                     obj = solve_window(*window)
-                except NoSolution as err:
-                    error = err
+                except NoSolution as again:
+                    tried.append({"window": list(window), "window_s": flex, "status": again.status,
+                                  "trains": again.details.get("trains"), "solve_s": again.details.get("solve_s")})
                     continue
                 finally:
                     self.flex = None
@@ -281,6 +303,16 @@ class Directional:
         raise error
 
     def run(self):
+        try:
+            return self._run()
+        except NoSolution as err:
+            err.details.update(scheme="single_pass" if len(self.passes) == 1 else "two_pass",
+                               segments_total=self.end - self.start + 1, pass_name=err.details.get("pass"),
+                               steps_completed=[t for t in self.trace if t["status"] in OK_STATUSES],
+                               max_merge_back=self.p["max_merge_back"])
+            raise
+
+    def _run(self):
         asg = self.asg
         sizes_a = [len(asg.include_a[k]) for k in range(self.start, self.end + 1)]
         sizes_b = [len(asg.include_b[k]) for k in range(self.start, self.end + 1)]
@@ -301,6 +333,7 @@ class Directional:
         log.info("handoffs: %s; combined table %d rows", handoffs, len(table))
         return Solution(table, info={"solves": len(self.statuses), "statuses": dict(Counter(self.statuses)),
                                      "merges": self.merges, "relaxed": self.relaxed, "handoffs": handoffs,
+                                     "trace": self.trace,
                                      **{f"pass_{name.lower()}_runs": len(final["Entry_Timings"])
                                         for name, final, _ in passes}})
 
@@ -338,3 +371,11 @@ def _window(first, last):
     return f"segment {first}" if first == last else f"MERGED segments {first}..{last}"
 
 
+OK_STATUSES = ("OPTIMAL", "FEASIBLE", "FEASIBLE_AFTER_TIMEOUT")
+_KEEP = ("runs", "trains", "pinned_trains", "held_fixed_trains", "model_variables", "model_constraints", "build_s",
+         "solve_s", "status", "objective", "bound", "conflicts", "branches")
+
+
+def _compact(d):
+    """The numbers of a solve worth keeping per step (no long texts)."""
+    return {k: d[k] for k in _KEEP if k in d}

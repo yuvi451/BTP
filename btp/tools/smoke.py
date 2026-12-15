@@ -43,7 +43,7 @@ def main(argv=None):
             if record["status"] == "ok":
                 m = record["metrics"]
                 verdict = "FEASIBLE" if m["feasible"] else f"NOT feasible ({m['violations']} violations)"
-                verdict += f"  TA overlaps {m['ta_block_overlaps'] + m['ta_station_overlaps']}"
+                verdict += f"  standard overlaps {m['ta_block_overlaps'] + m['ta_station_overlaps']}"
                 bad += not m["feasible"]
                 print(f"{name:28s} ok     {record['runtime_s']:7.1f} s  objective {m['objective']:>12,.0f}  {verdict}")
             elif record["status"] == "n/a":

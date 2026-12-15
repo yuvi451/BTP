@@ -12,7 +12,7 @@ approach. Each run writes results/<approach>/<timestamp>/
     summary.json                one entry per instance (status, runtime, metrics)
     <instance>/solution.csv     the timetable (data-derived: results/ is gitignored)
     <instance>/metrics.json     status, runtime, the approach's own info, independent metrics
-    <instance>/ta/              the TA's checks: MIP_Output_BTP.xlsx (his input layout), the week table, his listings
+    <instance>/ta/              the standard validator's checks: MIP_Output_BTP.xlsx (the standard layout), the week table, its listings
     <instance>/error.txt        traceback, if the approach failed on this instance
 Then python -m btp.compare builds the leaderboard.
 """
@@ -32,6 +32,7 @@ except ModuleNotFoundError:          # Python 3.10 (the lab image): the same par
     import tomli as tomllib
 
 from btp import approaches, config
+from btp.pipeline import failure, insights
 from btp.pipeline import instances as inst_mod
 from btp.pipeline.metrics import evaluate, validate_table
 from btp.problem.solver import SolverSettings
@@ -72,7 +73,7 @@ def _json(path, obj):
 
 
 def run_one(module, params, instance, workdir=None):
-    """Solve and score one instance; never raises (a failure becomes a 'failed' record). The TA's files go to
+    """Solve and score one instance; never raises (a failure becomes a 'failed' record). The standard validator's files go to
     workdir/ta if workdir is given."""
     record = {"instance": instance.name, "status": "ok", "error": None}
     t0 = time.time()
@@ -86,8 +87,10 @@ def run_one(module, params, instance, workdir=None):
         record.update(status="n/a", runtime_s=0.0, error=str(err))
         return record, None
     except Exception as err:            # one approach failing on one instance must not stop the run
+        details = dict(getattr(err, "details", None) or {})
         record.update(status="failed", runtime_s=round(time.time() - t0, 3), error=f"{type(err).__name__}: {err}",
-                      traceback=traceback.format_exc())
+                      traceback=traceback.format_exc(), failure=details,
+                      failure_reason=failure.describe(details, f"{type(err).__name__}: {err}"))
         return record, None
     record["info"] = solution.info
     try:
@@ -96,6 +99,12 @@ def run_one(module, params, instance, workdir=None):
     except Exception as err:
         record.update(status="failed", error=f"evaluation failed: {type(err).__name__}: {err}",
                       traceback=traceback.format_exc())
+        return record, solution
+    try:                                    # explanatory metrics must never turn a good run into a failed one
+        record["insights"] = insights.for_solution(instance, solution.timetable, solution.info)
+    except Exception as err:
+        record["insights_error"] = f"{type(err).__name__}: {err}"
+        log.warning("insights failed: %s", record["insights_error"])
     return record, solution
 
 
@@ -150,7 +159,7 @@ def one_line(record):
         return f"{head} -- {record['error'][:200]}"
     m = record["metrics"]
     return (f"{head}; objective {m['objective']:,.0f}; {'FEASIBLE' if m['feasible'] else 'NOT feasible'} "
-            f"({m['violations']} violations, {m['trains_scheduled']}/{m['trains_expected']} trains; TA checks: "
+            f"({m['violations']} violations, {m['trains_scheduled']}/{m['trains_expected']} trains; standard checks: "
             f"{m['ta_block_overlaps']} block / {m['ta_station_overlaps']} station overlaps)")
 
 
