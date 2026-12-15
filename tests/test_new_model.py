@@ -36,3 +36,17 @@ def test_decomposition_on_the_new_model_is_valid(corridor):
               "mode": "timed", "time_limit": 30}
     solution = segmented.solve(instance, params)
     assert evaluate(instance, solution.timetable, solution.info)["feasible"]
+
+
+def test_lean_variants_resolve_with_their_settings():
+    import os
+    from btp import approaches
+    from btp.run import load_config
+    cfg = load_config(os.path.join(os.path.dirname(__file__), "..", "experiments", "config.toml"))
+    names = cfg["suites"]["fewer_segments"] + cfg["suites"]["pass_order"]
+    assert len(names) == len(set(names)) == 12
+    for name in names:
+        module, params = approaches.resolve(name, cfg["approaches"])
+        assert params["solver"]["lean_lines"] is True and params["scheme_params"]["relax_window_to"] == 0
+        assert params["time_limit"] == (3600 if params["mode"] == "first_feasible" else 4200)
+    assert approaches.resolve("m1_2p_lean_reverse_timed", cfg["approaches"])[1]["reverse_order"]
