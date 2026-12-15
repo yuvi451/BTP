@@ -32,7 +32,7 @@ except ModuleNotFoundError:          # Python 3.10 (the lab image): the same par
     import tomli as tomllib
 
 from btp import approaches, config
-from btp.pipeline import failure
+from btp.pipeline import failure, insights
 from btp.pipeline import instances as inst_mod
 from btp.pipeline.metrics import evaluate, validate_table
 from btp.problem.solver import SolverSettings
@@ -99,6 +99,12 @@ def run_one(module, params, instance, workdir=None):
     except Exception as err:
         record.update(status="failed", error=f"evaluation failed: {type(err).__name__}: {err}",
                       traceback=traceback.format_exc())
+        return record, solution
+    try:                                    # explanatory metrics must never turn a good run into a failed one
+        record["insights"] = insights.for_solution(instance, solution.timetable, solution.info)
+    except Exception as err:
+        record["insights_error"] = f"{type(err).__name__}: {err}"
+        log.warning("insights failed: %s", record["insights_error"])
     return record, solution
 
 
