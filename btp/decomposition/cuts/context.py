@@ -146,8 +146,9 @@ class CutContext:
         return self.cache["block_lines"]
 
     # ------------------------------------------------------------------ congestion tables
-    def station_metric(self, kind="trains_per_line", day_weighted=False, delta=60, weights=(1, 2, 3)):
-        """Series station -> congestion (see the module docstring); weights = (pass, stop, terminal)."""
+    def station_metric(self, kind="trains_per_line", day_weighted=False, delta=60, weights=(1, 2, 3), frequency=True):
+        """Series station -> congestion (see the module docstring); weights = (pass, stop, terminal).
+        frequency (occupation only): False counts every train once instead of d/7."""
         v = self.visits()
         lines = self.station_line_counts()
         share = v["d"] / 7.0 if day_weighted else 1.0
@@ -156,7 +157,8 @@ class CutContext:
                  else v["kind"].map(dict(zip(("pass", "stop", "terminal"), weights))).astype(float))
             load = (w * share).groupby(v["MAVSTTNCODE"]).sum()
         elif kind == "occupation":
-            load = ((v["d"] / 7.0) * (v["halt"] + float(delta))).groupby(v["MAVSTTNCODE"]).sum() / DAY
+            days_share = v["d"] / 7.0 if frequency else 1.0
+            load = (days_share * (v["halt"] + float(delta))).groupby(v["MAVSTTNCODE"]).sum() / DAY
         else:
             raise ValueError(f"unknown station metric '{kind}' (trains_per_line, type_weights, occupation)")
         return load / pd.Series({s: lines.get(s, 1) for s in load.index})
