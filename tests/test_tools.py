@@ -9,7 +9,7 @@ import pytest
 from btp import config
 from btp.problem.data import read_master
 from btp.problem import ta_validate
-from btp.tools import check, compare_with_railway, validate_data
+from btp.tools import check, compare_with_railway, export_original_format, validate_data
 from conftest import EXPECTED, TINY_DATA, expect
 
 DIRECTIONAL = os.path.join(EXPECTED, "directional.csv")
@@ -67,6 +67,12 @@ def test_check_reads_the_ta_layout(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "VERDICT: feasible" in out and re.search(r"missing_train\s+2\n", out)
     assert all(re.search(rf"{k}\s+0\n", out) for k in ("skipped_station", "extra_station", "order", "ends"))
+
+
+def test_export_original_format(capsys, reports):
+    export_original_format.main(["--input", DIRECTIONAL, "--data", TINY_DATA])
+    expect("tool_export_original_format.txt", printed(capsys))
+    expect("tool_export_original_format.csv", saved(reports, "timetable_original_format"))
 
 
 def test_compare_with_railway(capsys, reports):
