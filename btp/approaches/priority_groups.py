@@ -21,7 +21,7 @@ from btp.problem.solver import NoSolution, apply_mode, solve_slice
 from btp.problem.timetable import empty_result, result_to_frame, subset
 
 DEFAULTS = {"groups": 3, "key": "route_length", "descending": True, "max_merge_back": 2, "mode": "timed",
-            "time_limit": None}
+            "time_limit": None, "solver": {}}
 
 
 def train_keys(rows, master, key):
@@ -38,7 +38,7 @@ def train_keys(rows, master, key):
 
 
 def solve(instance, params):
-    settings = apply_mode(instance.settings, params["mode"], params["time_limit"])
+    settings = apply_mode(instance.settings, params["mode"], params["time_limit"], **params.get("solver", {}))
     rows = instance.schedule_rows()
     value = train_keys(rows, instance.data.master, params["key"])
     sign = -1 if params["descending"] else 1

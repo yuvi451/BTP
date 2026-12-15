@@ -36,20 +36,23 @@ class SolverSettings:
     first_feasible: bool = False    # stop every solve at its first feasible solution (time_limit is then only a cap)
     timeout_fallback: float = 3600.0  # s: a timed solve that finds nothing within time_limit goes on to its first
                                       # feasible solution, up to this long (status FEASIBLE_AFTER_TIMEOUT); 0 = off
+    lean_lines: bool = False        # line literals only where a line pair allows them (exact; btp/problem/model.py)
 
 
 MODES = ("timed", "first_feasible")
 
 
-def apply_mode(settings, mode, time_limit=None):
+def apply_mode(settings, mode, time_limit=None, **solver):
     """Copy of the shared settings for a solving mode: 'timed' optimises each solve until the time limit or the gap,
     'first_feasible' stops each solve at its first solution (the time limit is then only a cap). The mode is a setting
-    of the solver, not of a decomposition, so every cut is compared under the same rule."""
+    of the solver, not of a decomposition, so every cut is compared under the same rule. Any other SolverSettings field
+    (lean_lines, workers, timeout_fallback, ...) can be set for one variant through `solver`."""
     if mode not in MODES:
         raise ValueError(f"unknown mode '{mode}' (use one of {MODES})")
     changes = {"first_feasible": mode == "first_feasible"}
     if time_limit is not None:
         changes["time_limit"] = float(time_limit)
+    changes.update(solver)
     return dataclasses.replace(settings, **changes)
 
 
@@ -96,7 +99,7 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
     tm = TimetableModel(runs, prep, connection_rules(prep, runs, schedule, data.connections),
                         flex_window=settings.flex_window, pinned=pinned,
                         fixed_runs=set(fixed["Entry_Timings"]) if fixed else (), distance_offset=distance_offset,
-                        true_origins=true_origins, start_bounds=start_bounds)
+                        true_origins=true_origins, start_bounds=start_bounds, lean_lines=settings.lean_lines)
     if line_domain:
         tm.restrict_lines(line_domain)
     if pinned is not None:
@@ -107,6 +110,9 @@ def solve_slice(slice_df: pd.DataFrame, data, settings: SolverSettings, *, pinne
         tm.add_hint(hint)
     tm.minimise_journey_time()
     t_build = time.time() - t0
+    proto = tm.model.Proto()
+    stats.update(model_variables=len(proto.variables), model_constraints=len(proto.constraints),
+                 lean_lines=settings.lean_lines)
 
     solver, status = _run(tm.model, settings)
     stats.update(status=solver.StatusName(status), build_s=round(t_build, 3), solve_s=round(solver.WallTime(), 3))

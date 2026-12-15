@@ -15,6 +15,12 @@ Constraints (README.md section 3):
                        weekday it runs and once more a week later (the timetable repeats weekly)
 Objective: total journey time. Hand-overs between segments add: pin_boundary, hold_fixed, restrict_lines;
 add_hint starts the search from a given timetable (the repair approach).
+
+One option gives a leaner model (off by default, set in SolverSettings):
+    lean_lines   a run gets an on-this-line literal only for the lines it can really take at a node (those of its
+                 allowed line pairs); the literal is tied to the chosen pair by one linear equation instead of two
+                 reifications, and "exactly one pair" is the native AddExactlyOne. Exact: the same set of timetables,
+                 fewer variables and constraints.
 """
 import logging
 
@@ -41,10 +47,12 @@ class TimetableModel:
                      segment holding the origin is solved after the segments downstream of it)
     start_bounds     number -> {station: (earliest, latest)} for day 0: where a run's first node here is listed, its
                      entry there is held in these bounds instead of booked +/- flex_window
+    lean_lines       fewer line literals (see the top of this file)
     """
 
     def __init__(self, runs, prep, pairs, flex_window=600, pinned=None, fixed_runs=(), distance_offset=None,
-                 true_origins=None, start_bounds=None):
+                 true_origins=None, start_bounds=None, lean_lines=False):
+        self.lean = bool(lean_lines)
         self.runs = [(int(n), int(d)) for n, d in runs]
         self.names = [f"{n}_{d}" for n, d in self.runs]
         self.prep = prep
@@ -97,7 +105,10 @@ class TimetableModel:
         for name in self.names:
             keys, line = list(self.choice[name]), self.line[name]
             for key in keys:
-                m.Add(sum(self.choice[name][key]) == 1)
+                if self.lean:
+                    m.AddExactlyOne(self.choice[name][key])
+                else:
+                    m.Add(sum(self.choice[name][key]) == 1)
                 m.Add(line[key[0]] == self._pair_line(name, key, 0))
                 m.Add(line[key[1]] == self._pair_line(name, key, 1))
 
@@ -151,11 +162,18 @@ class TimetableModel:
             if not days:
                 continue
             entry, exit_, dur = self.entry[name], self.exit[name], self.duration[name]
-            for node in entry:
+            nodes = list(entry)
+            for i, node in enumerate(nodes):
+                takes = self._lines_taken(name, nodes, i) if self.lean else None
                 for line in self.prep.valid_lines[node]:
+                    if takes is not None and line not in takes:
+                        continue                    # no allowed line pair gives this run this line here: never present
                     present = self.present[name, node, line] = m.NewBoolVar(f"present_{name}_{node}_{line}")
-                    m.Add(self.line[name][node] == line).OnlyEnforceIf(present)
-                    m.Add(self.line[name][node] != line).OnlyEnforceIf(present.Not())
+                    if takes is None:
+                        m.Add(self.line[name][node] == line).OnlyEnforceIf(present)
+                        m.Add(self.line[name][node] != line).OnlyEnforceIf(present.Not())
+                    else:
+                        m.Add(sum(takes[line]) == present)      # present <=> the chosen pair gives this line here
                     group = per_resource.setdefault((canonical(node), line), [])
                     for d in days:
                         for shift in (d * DAY, d * DAY + WEEK):
@@ -164,6 +182,24 @@ class TimetableModel:
         for intervals in per_resource.values():
             if len(intervals) > 1:
                 m.AddNoOverlap(intervals)
+
+    def _lines_taken(self, name, nodes, i):
+        """line -> the choice booleans whose pair gives the run that line at node i; only lines that the pairs on both
+        sides allow (the line chain forces them to agree, so no other line is possible)."""
+        after = before = None
+        if i + 1 < len(nodes):
+            key = (nodes[i], nodes[i + 1])
+            after = {}
+            for pair, b in zip(self.pairs[key], self.choice[name][key]):
+                after.setdefault(pair[0], []).append(b)
+        if i > 0:
+            key = (nodes[i - 1], nodes[i])
+            before = {}
+            for pair, b in zip(self.pairs[key], self.choice[name][key]):
+                before.setdefault(pair[1], []).append(b)
+        if after is None:
+            return before
+        return {line: bs for line, bs in after.items() if before is None or line in before}
 
     # ------------------------------------------------------------------ objective and hand-overs
     def minimise_journey_time(self):

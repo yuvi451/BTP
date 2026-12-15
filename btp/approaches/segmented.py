@@ -4,6 +4,7 @@
     scheme   'two_pass' (pass A the trains running with the trunk order, then pass B the others around them) or
              'single_pass' (one sweep with both directions); both run btp.approaches.directional.Directional
     mode     'timed' (optimise each segment, stop at the time limit) or 'first_feasible' (stop at the first solution)
+    solver   other SolverSettings fields for this variant only, e.g. { lean_lines = true, timeout_fallback = 0 }
 
 A new way of cutting is one new file in cuts/ and one entry in experiments/config.toml; nothing here changes. The instance is a plain corridor (a 'route' instance, optionally a stretch of it with trunk_range) or a
 segment instance (then the cut 'current' reuses its segments). Parameters of the cut and of the scheme go in
@@ -32,7 +33,7 @@ SCHEMES = {"two_pass": {"max_merge_back": 3, "relax_window_to": 7200},
            "single_pass": {"max_merge_back": 6, "relax_window_to": 7200}}
 
 DEFAULTS = {"cut": "current", "cut_params": {}, "scheme": "two_pass", "scheme_params": {}, "mode": "timed",
-            "time_limit": None, "tag": None}
+            "time_limit": None, "tag": None, "solver": {}}
 
 
 def solve(instance, params):
@@ -44,7 +45,7 @@ def solve(instance, params):
     if unknown:
         raise KeyError(f"scheme '{params['scheme']}': unknown parameter(s) {sorted(unknown)}")
     scheme_params = {**SCHEMES[params["scheme"]], **params["scheme_params"]}
-    settings = apply_mode(instance.settings, params["mode"], params["time_limit"])
+    settings = apply_mode(instance.settings, params["mode"], params["time_limit"], **params.get("solver", {}))
 
     ctx = CutContext.from_instance(instance)
     segments = cut_module.cut(ctx, cut_params)
