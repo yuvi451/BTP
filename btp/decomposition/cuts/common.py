@@ -6,6 +6,7 @@ trunk[p], segment j+1 starts at it). Positions are 1..n-2 (a segment has at leas
 trunk station i adds to the segment it is in (its own value plus its spur stations'); `cost[i]` is what a cut at i is
 charged by the valley rule.
 """
+import dataclasses
 import logging
 
 import numpy as np
@@ -86,6 +87,21 @@ def segments_from_cuts(ctx, cuts):
         pieces.append({"stations": stations, "traffic": 0, "complexity": 0})
     _attach_spurs(pieces, ctx.spurs, ctx.train_count, ctx.station_trains, ctx.adjacency)
     return [p["stations"] for p in pieces]
+
+
+def mirror_segments(ctx, segments):
+    """The same cut, listed from the other end of the corridor (the last piece first, every piece's trunk stations in
+    reverse), in the segment-file convention. The boundary stations are the same; only the orientation changes, so a
+    scheme that sweeps "with the trunk order" now sweeps CSMT -> HWH. Used by segmented(reverse_order = true).
+
+    The boundary of piece j+1 is the first station of that piece (the shared station), which is a trunk station; its
+    trunk index gives the cut position. Spur stations are attached again by the usual rule, so a spur hanging off a
+    boundary station may sit in the neighbouring piece (the trunk stations of every piece are unchanged)."""
+    n = len(ctx.trunk)
+    index = {s: i for i, s in enumerate(ctx.trunk)}
+    positions = [index[seg[0]] for seg in segments[1:]]
+    mirrored = dataclasses.replace(ctx, trunk=list(reversed(ctx.trunk)), cache={})
+    return segments_from_cuts(mirrored, [n - 1 - p for p in positions])
 
 
 def metric_cuts(ctx, load, cost, params):
