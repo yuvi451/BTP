@@ -1,7 +1,7 @@
 """Score a solution independently of the approach that produced it.
 
 Everything here is recomputed from the returned table and the raw data: the objective (total journey time), the
-coverage of the instance's trains, every feasibility rule (btp.problem.checks), and the TA's two overlap checks
+coverage of the instance's trains, every feasibility rule (btp.problem.checks), and the standard validator's two overlap checks
 (reference/block_overlap.py, unchanged, through btp/problem/ta_validate.py). From the approach's own report only
 `best_bound` is used, and only to show a gap when the approach says it solved the instance as one model.
 """
@@ -57,7 +57,7 @@ def validate_table(table):
 
 
 def evaluate(instance, table, info=None, workdir=None):
-    """Metrics dict for one solution of one instance. The TA's workbooks are kept in workdir if one is given."""
+    """Metrics dict for one solution of one instance. The standard validator's workbooks are kept in workdir if one is given."""
     data = instance.data
     routes = expected_routes(instance)
     expected = set(routes)
@@ -73,7 +73,7 @@ def evaluate(instance, table, info=None, workdir=None):
     with tempfile.TemporaryDirectory() as scratch:
         ta = ta_validate.validate(table, data.master, workdir or scratch)
     counts.update(ta_block_overlaps=ta["ta_block_overlaps"], ta_station_overlaps=ta["ta_station_overlaps"],
-                  ta_runs_unchecked=ta["not_in_master"])      # runs his week expansion skips are checked by nobody
+                  ta_runs_unchecked=ta["not_in_master"])      # runs its week expansion skips are checked by nobody
     m = {"objective": float(sum(journeys(table).values())),
          "trains_expected": len(expected), "trains_scheduled": len(scheduled & expected),
          "trains_missing": len(expected - scheduled), "trains_extra": len(scheduled - expected),

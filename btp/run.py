@@ -12,7 +12,7 @@ approach. Each run writes results/<approach>/<timestamp>/
     summary.json                one entry per instance (status, runtime, metrics)
     <instance>/solution.csv     the timetable (data-derived: results/ is gitignored)
     <instance>/metrics.json     status, runtime, the approach's own info, independent metrics
-    <instance>/ta/              the TA's checks: MIP_Output_BTP.xlsx (his input layout), the week table, his listings
+    <instance>/ta/              the standard validator's checks: MIP_Output_BTP.xlsx (the standard layout), the week table, its listings
     <instance>/error.txt        traceback, if the approach failed on this instance
 Then python -m btp.compare builds the leaderboard.
 """
@@ -73,7 +73,7 @@ def _json(path, obj):
 
 
 def run_one(module, params, instance, workdir=None):
-    """Solve and score one instance; never raises (a failure becomes a 'failed' record). The TA's files go to
+    """Solve and score one instance; never raises (a failure becomes a 'failed' record). The standard validator's files go to
     workdir/ta if workdir is given."""
     record = {"instance": instance.name, "status": "ok", "error": None}
     t0 = time.time()
@@ -159,7 +159,7 @@ def one_line(record):
         return f"{head} -- {record['error'][:200]}"
     m = record["metrics"]
     return (f"{head}; objective {m['objective']:,.0f}; {'FEASIBLE' if m['feasible'] else 'NOT feasible'} "
-            f"({m['violations']} violations, {m['trains_scheduled']}/{m['trains_expected']} trains; TA checks: "
+            f"({m['violations']} violations, {m['trains_scheduled']}/{m['trains_expected']} trains; standard checks: "
             f"{m['ta_block_overlaps']} block / {m['ta_station_overlaps']} station overlaps)")
 
 

@@ -96,7 +96,7 @@ def test_minimal_approach_runs_end_to_end(new_approach, cfg, tmp_path):
         assert recs[inst]["metrics"]["feasible"] is True
         assert recs[inst]["metrics"]["ta_block_overlaps"] == recs[inst]["metrics"]["ta_station_overlaps"] == 0
         assert os.path.exists(os.path.join(run_dir, inst, "solution.csv"))
-        assert os.path.exists(os.path.join(run_dir, inst, "ta", "MIP_Output_BTP.xlsx"))      # the TA's input layout
+        assert os.path.exists(os.path.join(run_dir, inst, "ta", "MIP_Output_BTP.xlsx"))      # the standard layout
     conf = json.load(open(os.path.join(run_dir, "config.json")))
     assert conf["settings"]["time_limit"] == 60 and "commit" in conf["git"]      # None outside a git checkout
     board = compare.main(["--results", str(tmp_path / "res")])
@@ -126,7 +126,7 @@ def test_feasibility_is_checked_independently(new_approach, cfg, tmp_path):
                      "--results", str(tmp_path / "res")])
     m = records(dirs[0])["tiny"]["metrics"]
     assert m["feasible"] is False and m["overlaps"] + m["connection"] > 0
-    assert m["ta_block_overlaps"] + m["ta_station_overlaps"] > 0            # the TA's checks see it too
+    assert m["ta_block_overlaps"] + m["ta_station_overlaps"] > 0            # the standard validator sees it too
     assert records(dirs[1])["tiny"]["status"] == "failed"
     assert "missing columns" in records(dirs[1])["tiny"]["error"]
 

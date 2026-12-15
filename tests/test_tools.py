@@ -53,7 +53,7 @@ def test_check_reports_violations(tmp_path, capsys):
 
 
 def test_check_reads_the_ta_layout(tmp_path, capsys):
-    """A workbook in the TA's layout is read back into our table unchanged and checked; --complete compares station
+    """A workbook in the standard layout is read back into our table unchanged and checked; --complete compares station
     lists with the booking (the 2 booked trains the model's filter drops are missing, nothing else differs)."""
     table = pd.read_csv(DIRECTIONAL).astype({"Train": str, "Node": str})
     cols = ["Train", "Node", "Entry_Time", "Exit_Time", "Line_Assigned"]
@@ -102,14 +102,15 @@ def test_ta_file_is_unchanged():
 
 @pytest.mark.parametrize("src", [DIRECTIONAL, MONOLITHIC])
 def test_ta_validate(tmp_path, src):
-    """Our timetables in his layout, his week expansion and his two checks: no overlap; our expansion is his."""
+    """Our timetables in the standard layout, its week expansion and its two checks: no overlap; our expansion is the
+    same as its own."""
     table = pd.read_csv(src).astype({"Train": str, "Node": str})
     ours = ta_validate.validate(table, MASTER, str(tmp_path / "ours"))
-    his = ta_validate.validate(table, MASTER, str(tmp_path / "his"), ta_week=True)
-    assert ours == his and ours["week_rows"] > 0 and ours["ta_block_overlaps"] == ours["ta_station_overlaps"] == 0
+    standard = ta_validate.validate(table, MASTER, str(tmp_path / "standard"), ta_week=True)
+    assert ours == standard and ours["week_rows"] > 0 and ours["ta_block_overlaps"] == ours["ta_station_overlaps"] == 0
     assert list(pd.read_excel(tmp_path / "ours" / ta_validate.OURS_FILE).columns) == ta_validate.COLUMNS
     pd.testing.assert_frame_equal(pd.read_excel(tmp_path / "ours" / ta_validate.WEEK_FILE, index_col=0),
-                                  pd.read_excel(tmp_path / "his" / ta_validate.WEEK_FILE, index_col=0), check_dtype=False)
+                                  pd.read_excel(tmp_path / "standard" / ta_validate.WEEK_FILE, index_col=0), check_dtype=False)
 
 
 def test_ta_validate_finds_overlaps(tmp_path):

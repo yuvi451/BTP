@@ -1,6 +1,6 @@
 """Independent feasibility check of a timetable file (counts only; violation rows go to a CSV beside the input).
 
-Input: our table (CSV, one row per node) or a workbook in the TA's MIP_Output layout (.xlsx, one row per station
+Input: our table (CSV, one row per node) or a workbook in the standard MIP_Output layout (.xlsx, one row per station
 visit; converted with ta_validate.from_ta_format).
 
 Structure: duplicate (train, node) rows agree, routes alternate station / block, exit = next entry, no negative
@@ -8,8 +8,9 @@ durations, no two runs on one line of one station or block (A-B = B-A) at once o
 --window each run whose first row is its true origin starts within +/- --flex s of its booked time.
 Rules: stay >= required halt, block time >= running time + allowances, every (line, line) step an allowed
 connection. Rules are re-derived from the raw CSVs, not from the model (btp/problem/checks.py).
-TA: the TA's block and station overlap checks (reference/block_overlap.py, unchanged; btp/problem/ta_validate.py), his
-files in ta_<input name>/ beside the input; --ta-week expands the week with his own day_to_week (slow: about 2 h on the
+Standard validator: its block and station overlap checks (reference/block_overlap.py, unchanged;
+btp/problem/ta_validate.py), its files in ta_<input name>/ beside the input; --ta-week expands the week with its own
+day_to_week (slow: about 2 h on the
 whole corridor) instead of our vectorised copy.
 --complete: also compare every booked train's station list on the timetable's stations with the schedule (missing
 train, skipped / extra station, order, first / last station); informational, not part of the verdict.
@@ -60,7 +61,7 @@ def report(s, r, ta, window, flex):
                      f"{r['connection_model_fallback'] - r['connection_fallback_still_bad']} are accepted only by the "
                      f"model's reading (first station's pairs, un-flipped) and are not counted above; "
                      f"{r['connection_fallback_still_bad']} fail both readings")
-    lines.append(f"[9] TA's checks (reference/block_overlap.py): {ta['week_rows']} week rows, {ta['not_in_master']} "
+    lines.append(f"[9] standard validator (reference/block_overlap.py): {ta['week_rows']} week rows, {ta['not_in_master']} "
                  f"runs not in Train_Master; block OVERLAPS: {ta['ta_block_overlaps']}; station OVERLAPS: "
                  f"{ta['ta_station_overlaps']}")
     problems = (s["structural_problems"] + c["overlaps"] + c["point_conflicts"] + r["violations"] +
@@ -98,7 +99,7 @@ def completeness(stations, sched):
 
 
 def read_input(path):
-    """Our table from a CSV, or from a workbook in the TA's MIP_Output layout (.xlsx)."""
+    """Our table from a CSV, or from a workbook in the standard MIP_Output layout (.xlsx)."""
     if path.lower().endswith(".xlsx"):
         return ta_validate.from_ta_format(pd.read_excel(path))
     return read_table(path)
@@ -110,7 +111,7 @@ def main(argv=None):
     parser.add_argument("--window", action="store_true")
     parser.add_argument("--flex", type=int, default=600)
     parser.add_argument("--complete", action="store_true", help="also compare station lists with the booked schedule")
-    parser.add_argument("--ta-week", action="store_true", help="expand the week with the TA's own day_to_week (slow)")
+    parser.add_argument("--ta-week", action="store_true", help="expand the week with the standard validator's own day_to_week (slow)")
     parser.add_argument("--data", default=None, help="data folder (default: BTP_DATA_DIR / data/)")
     args = parser.parse_args(argv)
     df = read_input(args.input)
@@ -124,8 +125,8 @@ def main(argv=None):
     ta = ta_validate.validate(df, common.master(args.data), os.path.join(here, f"ta_{stem}"), ta_week=args.ta_week)
     print("\n".join(report(s, r, ta, args.window, args.flex)))
     if ta["week_rows"] == 0 and ta["station_rows"]:
-        print("WARNING: the TA's week table is empty, so his checks saw nothing (Train_Master's train column read as "
-              "numbers by his day_to_week; see btp/problem/ta_validate.py). Run without --ta-week.")
+        print("WARNING: the standard validator's week table is empty, so its checks saw nothing (Train_Master's train column read as "
+              "numbers by its day_to_week; see btp/problem/ta_validate.py). Run without --ta-week.")
     rows = s["violation_rows"] + r["violation_rows"]
     if rows:
         out = os.path.join(here, f"check_{stem}_violations.csv")
